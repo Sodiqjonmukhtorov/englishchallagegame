@@ -5,13 +5,14 @@ import { integer, pgTable, text, timestamp, boolean, serial } from 'drizzle-orm/
 export const users = pgTable('users', {
   id: text('id').primaryKey(), // Firebase Auth UID / Custom local UID
   email: text('email').notNull().unique(),
+  username: text('username').notNull().unique(),
   name: text('name').notNull(),
   photoUrl: text('photo_url'),
   googleId: text('google_id'),
   isVerified: boolean('is_verified').notNull().default(false),
   level: integer('level').notNull().default(0),
   xp: integer('xp').notNull().default(0),
-  coins: integer('coins').notNull().default(100),
+  coins: integer('coins').notNull().default(0),
   league: text('league').notNull().default('Rookie'),
   readingXp: integer('reading_xp').notNull().default(0),
   listeningXp: integer('listening_xp').notNull().default(0),

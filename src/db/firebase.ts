@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getAuth } from 'firebase/auth';
 import firebaseJson from '../../firebase-applet-config.json';
 
 const config = {
@@ -13,9 +13,3 @@ const config = {
 
 const app = initializeApp(config);
 export const auth = getAuth(app);
-export const googleAuthProvider = new GoogleAuthProvider();
-
-// Ensure custom prompt or select account
-googleAuthProvider.setCustomParameters({
-  prompt: 'select_account'
-});

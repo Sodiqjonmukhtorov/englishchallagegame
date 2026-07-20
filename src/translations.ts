@@ -5,7 +5,9 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     login: "Kirish",
     register: "Ro'yxatdan o'tish",
     email: "Email manzil",
+    username: "Username",
     password: "Parol",
+    confirmPassword: "Parolni tasdiqlash",
     fullName: "To'liq ism (F.I.SH)",
     submit: "Yuborish",
     verifyEmail: "Emailingizni tasdiqlang",
@@ -25,14 +27,18 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     // Professional Placeholders
     fullNamePlaceholder: "Masalan: Sodiqjon Muxtorov",
     emailPlaceholder: "Masalan: sodiqjon@gmail.com",
+    usernamePlaceholder: "Masalan: sodiq_01",
     passwordPlaceholder: "Kamida 8 ta belgi",
+    confirmPasswordPlaceholder: "Parolni qayta kiriting",
     inviteCodePlaceholder: "Ixtiyoriy (hozircha ishlamaydi)",
     captchaPlaceholder: "Yuqoridagi savol javobini kiriting",
 
     // Form Validation Errors
     valNameRequired: "Ism yozilishi majburiy.",
+    valUsernameRequired: "Username majburiy (kamida 3 ta belgi, faqat harf, raqam va pastki chiziq).",
     valEmailInvalid: "Email formati noto'g'ri.",
     valPasswordShort: "Parol kamida 8 ta belgidan iborat bo'lishi kerak.",
+    valPasswordsDoNotMatch: "Parollar bir-biriga mos kelmadi!",
     valCaptchaWrong: "Javob noto'g'ri. Qayta urinib ko'ring.",
     
     // Dashboard Stats
@@ -109,7 +115,9 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     login: "Login",
     register: "Register",
     email: "Email Address",
+    username: "Username",
     password: "Password",
+    confirmPassword: "Confirm Password",
     fullName: "Full Name",
     submit: "Submit",
     verifyEmail: "Verify Your Email",
@@ -129,14 +137,18 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     // Professional Placeholders
     fullNamePlaceholder: "e.g. Sodiqjon Muxtorov",
     emailPlaceholder: "e.g. sodiqjon@gmail.com",
+    usernamePlaceholder: "e.g. sodiq_01",
     passwordPlaceholder: "At least 8 characters",
+    confirmPasswordPlaceholder: "Re-enter your password",
     inviteCodePlaceholder: "Optional (currently inactive)",
     captchaPlaceholder: "Enter the answer to the question above",
 
     // Form Validation Errors
     valNameRequired: "Name is required.",
+    valUsernameRequired: "Username is required (min 3 characters, letters, numbers and underscores only).",
     valEmailInvalid: "Email format is incorrect.",
     valPasswordShort: "Password must be at least 8 characters long.",
+    valPasswordsDoNotMatch: "Passwords do not match!",
     valCaptchaWrong: "Answer is incorrect. Please try again.",
     
     // Dashboard Stats

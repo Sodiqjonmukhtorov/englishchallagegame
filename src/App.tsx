@@ -50,8 +50,8 @@ import {
   MarketItem, 
   Quest 
 } from "./types";
-import { auth, googleAuthProvider } from "./db/firebase.ts";
-import { signInWithEmailAndPassword, signInWithPopup, onAuthStateChanged, signOut } from "firebase/auth";
+import { auth } from "./db/firebase.ts";
+import { signInWithEmailAndPassword, onAuthStateChanged, signOut } from "firebase/auth";
 
 const getCefrLevel = (difficulty: number) => {
   if (difficulty <= 15) return "A1";
@@ -75,7 +75,9 @@ export default function App() {
   // REGISTER FORM
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [inviteCodeInput, setInviteCodeInput] = useState("");
   const [captchaQuestion, setCaptchaQuestion] = useState({
     id: "loading",
@@ -86,9 +88,12 @@ export default function App() {
 
   // TOUCHED STATES FOR REAL-TIME VALIDATION
   const [nameTouched, setNameTouched] = useState(false);
+  const [usernameTouched, setUsernameTouched] = useState(false);
   const [emailTouched, setEmailTouched] = useState(false);
   const [passwordTouched, setPasswordTouched] = useState(false);
+  const [confirmPasswordTouched, setConfirmPasswordTouched] = useState(false);
   const [captchaTouched, setCaptchaTouched] = useState(false);
+  const [showDomainFixModal, setShowDomainFixModal] = useState(false);
 
   // EMAIL VERIFICATION
   const [verificationCode, setVerificationCode] = useState("");
@@ -292,12 +297,20 @@ export default function App() {
     
     // Mark all as touched
     setNameTouched(true);
+    setUsernameTouched(true);
     setEmailTouched(true);
     setPasswordTouched(true);
+    setConfirmPasswordTouched(true);
     setCaptchaTouched(true);
 
     if (!name.trim()) {
       setGlobalError(t.valNameRequired);
+      return;
+    }
+
+    const usernameRegex = /^[a-zA-Z0-9_]{3,20}$/;
+    if (!username.trim() || !usernameRegex.test(username.trim().toLowerCase())) {
+      setGlobalError(t.valUsernameRequired);
       return;
     }
 
@@ -309,6 +322,11 @@ export default function App() {
 
     if (password.length < 8) {
       setGlobalError(t.valPasswordShort);
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setGlobalError(t.valPasswordsDoNotMatch);
       return;
     }
 
@@ -324,10 +342,10 @@ export default function App() {
         body: JSON.stringify({
           email: email.trim(),
           name: name.trim(),
+          username: username.trim(),
           password,
           captchaId: captchaQuestion.id,
-          captchaAnswer: captchaAnswer.trim(),
-          inviteCode: inviteCodeInput
+          captchaAnswer: captchaAnswer.trim()
         })
       });
       // After registration on backend, authenticate on Firebase Client
@@ -380,38 +398,6 @@ export default function App() {
       } else {
         setGlobalError(errMsg);
       }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // GOOGLE SIGN IN
-  const handleGoogleLogin = async () => {
-    setGlobalError(null);
-    setGlobalMessage(null);
-    setLoading(true);
-    try {
-      const result = await signInWithPopup(auth, googleAuthProvider);
-      const token = await result.user.getIdToken();
-      localStorage.setItem("levelup_token", token);
-      setAuthToken(token);
-      
-      const data = await fetch("/api/auth/google-login", {
-        headers: {
-          "Authorization": `Bearer ${token}`,
-          "Content-Type": "application/json"
-        },
-        method: "POST"
-      }).then(res => {
-        if (!res.ok) throw new Error("Google sync failed");
-        return res.json();
-      });
-
-      setUser(data.user);
-      setGlobalMessage("Google orqali muvaffaqiyatli kirildi! / Logged in with Google!");
-    } catch (err: any) {
-      console.error("Google login failed:", err);
-      setGlobalError(err.message || "Google orqali kirishda xatolik! / Google Login failed.");
     } finally {
       setLoading(false);
     }
@@ -759,26 +745,6 @@ export default function App() {
 
           {authTab === 'login' ? (
             <div className="space-y-4">
-              <button
-                type="button"
-                onClick={handleGoogleLogin}
-                className="w-full flex items-center justify-center gap-3 bg-white hover:bg-slate-50 text-slate-900 font-semibold py-2.5 rounded-xl shadow-md transition-all text-sm border border-slate-200 cursor-pointer"
-              >
-                <svg className="w-5 h-5" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
-                  <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
-                  <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05"/>
-                  <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" fill="#EA4335"/>
-                </svg>
-                <span>{lang === 'uz' ? "Google orqali davom etish" : "Continue with Google"}</span>
-              </button>
-
-              <div className="flex items-center my-4">
-                <div className="flex-1 border-t border-white/10"></div>
-                <span className="px-3 text-[10px] text-slate-500 font-mono tracking-widest uppercase">or</span>
-                <div className="flex-1 border-t border-white/10"></div>
-              </div>
-
               <form onSubmit={handleLogin} className="space-y-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">{t.email}</label>
@@ -832,26 +798,6 @@ export default function App() {
             </div>
           ) : (
             <div className="space-y-4">
-              <button
-                type="button"
-                onClick={handleGoogleLogin}
-                className="w-full flex items-center justify-center gap-3 bg-white hover:bg-slate-50 text-slate-900 font-semibold py-2.5 rounded-xl shadow-md transition-all text-sm border border-slate-200 cursor-pointer"
-              >
-                <svg className="w-5 h-5" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
-                  <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
-                  <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05"/>
-                  <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" fill="#EA4335"/>
-                </svg>
-                <span>{lang === 'uz' ? "Google orqali ro'yxatdan o'tish" : "Sign up with Google"}</span>
-              </button>
-
-              <div className="flex items-center my-4">
-                <div className="flex-1 border-t border-white/10"></div>
-                <span className="px-3 text-[10px] text-slate-500 font-mono tracking-widest uppercase">or</span>
-                <div className="flex-1 border-t border-white/10"></div>
-              </div>
-
               <form onSubmit={handleRegister} className="space-y-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">{t.fullName}</label>
@@ -872,6 +818,27 @@ export default function App() {
                   />
                   {nameTouched && !name.trim() && (
                     <p className="text-rose-400 text-xs mt-1 font-semibold">{t.valNameRequired}</p>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">{t.username}</label>
+                  <input 
+                    type="text" 
+                    value={username}
+                    onChange={(e) => {
+                      setUsername(e.target.value);
+                      setUsernameTouched(true);
+                    }}
+                    onBlur={() => setUsernameTouched(true)}
+                    placeholder={t.usernamePlaceholder}
+                    className={`w-full bg-white/5 border rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none transition-colors ${
+                      usernameTouched && (!username.trim() || !/^[a-zA-Z0-9_]{3,20}$/.test(username)) 
+                        ? 'border-rose-500 focus:border-rose-500' 
+                        : 'border-white/10 focus:border-indigo-500'
+                    }`}
+                  />
+                  {usernameTouched && (!username.trim() || !/^[a-zA-Z0-9_]{3,20}$/.test(username)) && (
+                    <p className="text-rose-400 text-xs mt-1 font-semibold">{t.valUsernameRequired}</p>
                   )}
                 </div>
                 <div>
@@ -917,14 +884,25 @@ export default function App() {
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">{t.inviteCodeOptional}</label>
+                  <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">{t.confirmPassword}</label>
                   <input 
-                    type="text" 
-                    value={inviteCodeInput}
-                    onChange={(e) => setInviteCodeInput(e.target.value)}
-                    placeholder={t.inviteCodePlaceholder}
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-indigo-500 transition-colors"
+                    type="password" 
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      setConfirmPasswordTouched(true);
+                    }}
+                    onBlur={() => setConfirmPasswordTouched(true)}
+                    placeholder={t.confirmPasswordPlaceholder}
+                    className={`w-full bg-white/5 border rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none transition-colors ${
+                      confirmPasswordTouched && password !== confirmPassword 
+                        ? 'border-rose-500 focus:border-rose-500' 
+                        : 'border-white/10 focus:border-indigo-500'
+                    }`}
                   />
+                  {confirmPasswordTouched && password !== confirmPassword && (
+                    <p className="text-rose-400 text-xs mt-1 font-semibold">{t.valPasswordsDoNotMatch}</p>
+                  )}
                 </div>
                 
                 {/* Bot prevention CAPTCHA */}
@@ -959,6 +937,94 @@ export default function App() {
             </div>
           )}
         </div>
+
+        {/* Domain Fix Troubleshooting Modal */}
+        {showDomainFixModal && (
+          <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+            <div className="w-full max-w-lg bg-slate-900 border border-indigo-500/30 rounded-2xl p-6 shadow-2xl relative">
+              <button 
+                onClick={() => setShowDomainFixModal(false)}
+                className="absolute top-4 right-4 text-slate-400 hover:text-white transition-colors"
+                id="close-domain-modal-btn"
+              >
+                <X size={20} />
+              </button>
+              <div className="flex items-center gap-3 text-amber-400 mb-4">
+                <AlertCircle size={28} />
+                <h3 className="text-xl font-display font-bold">Firebase Authorized Domain Fix</h3>
+              </div>
+              
+              <div className="space-y-4 text-slate-300 text-sm">
+                <p>
+                  {lang === 'uz' 
+                    ? "Google Login ishlamayotganligiga sabab: ushbu sayt (domen) sizning Firebase Console-da ruxsat etilgan domenlar ro'yxatiga qo'shilmagan."
+                    : "Google Login failed because this domain is not registered in your Firebase Console's Authorized Domains list."}
+                </p>
+                
+                <div className="bg-indigo-950/40 border border-indigo-500/20 p-4 rounded-xl space-y-2">
+                  <span className="font-semibold text-xs text-indigo-300 uppercase tracking-wider block">
+                    {lang === 'uz' ? "Nima qilish kerak? (Bosqichma-bosqich):" : "What to do (Step-by-step):"}
+                  </span>
+                  <ol className="list-decimal list-inside space-y-1.5 text-xs text-slate-300">
+                    <li>
+                      {lang === 'uz' ? "Firebase Console-ga kiring" : "Go to Firebase Console"}
+                    </li>
+                    <li>
+                      {lang === 'uz' ? "Authentication -> Settings -> Authorized Domains bo'limiga o'ting" : "Go to Authentication -> Settings -> Authorized Domains"}
+                    </li>
+                    <li>
+                      {lang === 'uz' ? "Quyidagi domenlarni 'Add domain' tugmasini bosib qo'shing:" : "Click 'Add domain' and add these exact domains:"}
+                    </li>
+                  </ol>
+                </div>
+
+                <div className="space-y-2">
+                  <span className="block text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                    {lang === 'uz' ? "Nusxa oling va Firebase-ga qo'shing:" : "Copy and add to Firebase:"}
+                  </span>
+                  <div className="grid grid-cols-1 gap-2 font-mono text-xs">
+                    {[
+                      "localhost",
+                      "localhost:3000",
+                      "levelupenglish.vercel.app",
+                      window.location.hostname
+                    ].filter((val, idx, self) => self.indexOf(val) === idx && val).map((domain) => (
+                      <div key={domain} className="flex items-center justify-between bg-slate-950 border border-white/5 p-2 rounded-lg" id={`domain-box-${domain}`}>
+                        <span className="text-emerald-400 select-all">{domain}</span>
+                        <button 
+                          onClick={() => {
+                            navigator.clipboard.writeText(domain);
+                            alert("Copied to clipboard: " + domain);
+                          }}
+                          className="text-[10px] bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 px-2.5 py-1 rounded transition-colors"
+                          id={`copy-btn-${domain}`}
+                        >
+                          Copy
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <p className="text-xs text-slate-400 italic">
+                  {lang === 'uz' 
+                    ? "⚠️ Eslatma: Firebase Console-ga qo'shgandan so'ng, sozlama kuchga kirishi uchun ushbu sahifani yangilang."
+                    : "⚠️ Note: After adding them to your Firebase Console, refresh this page and try again."}
+                </p>
+              </div>
+
+              <div className="mt-6 flex justify-end">
+                <button 
+                  onClick={() => setShowDomainFixModal(false)}
+                  className="bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2 rounded-xl text-sm font-medium transition-colors cursor-pointer"
+                  id="confirm-domain-modal-btn"
+                >
+                  Tushunarli / Got it
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }

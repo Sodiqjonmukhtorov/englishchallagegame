@@ -4,6 +4,7 @@ import fs from 'fs';
 import dotenv from 'dotenv';
 import { createServer as createViteServer } from 'vite';
 import Groq from 'groq-sdk';
+import bcrypt from 'bcryptjs';
 
 import { db } from './src/db/index.ts';
 import { users, rewards, comments, history } from './src/db/schema.ts';
@@ -202,16 +203,38 @@ Return ONLY raw JSON, with no markdown codeblocks, no wrapping quotes, and no ad
   });
 });
 
+// ==================== AUTH ROUTE: CHECK USERNAME ====================
+app.get('/api/auth/check-username', async (req, res) => {
+  const { username } = req.query;
+  if (!username) {
+    return res.status(400).json({ error: 'Username is required' });
+  }
+  const normalized = String(username).toLowerCase().trim();
+  try {
+    const existing = await db.select().from(users).where(eq(users.username, normalized)).limit(1);
+    res.json({ available: existing.length === 0 });
+  } catch (err) {
+    console.error('Username check error:', err);
+    res.status(500).json({ error: 'Database error' });
+  }
+});
+
 // ==================== AUTH ROUTE: REGISTER EMAIL+PASSWORD ====================
 app.post('/api/auth/register', async (req, res) => {
-  const { email, name, password, captchaId, captchaAnswer, inviteCode } = req.body;
+  const { email, name, username, password, captchaId, captchaAnswer } = req.body;
 
-  if (!email || !name || !password || !captchaId) {
+  if (!email || !name || !username || !password || !captchaId) {
     return res.status(400).json({ error: 'Barcha maydonlarni to\'ldiring! / All fields are required.' });
   }
 
-  if (password.length < 6) {
-    return res.status(400).json({ error: 'Parol kamida 6 ta belgidan iborat bo\'lishi kerak. / Password must be at least 6 characters.' });
+  const normalizedUsername = username.toLowerCase().trim();
+  const usernameRegex = /^[a-zA-Z0-9_]{3,20}$/;
+  if (!usernameRegex.test(normalizedUsername)) {
+    return res.status(400).json({ error: 'Username faqat lotin harflari, raqamlar va pastki chiziqdan iborat bo\'lib, 3-20 ta belgi bo\'lishi kerak! / Username must be 3-20 characters, containing only letters, numbers, and underscores.' });
+  }
+
+  if (password.length < 8) {
+    return res.status(400).json({ error: 'Parol kamida 8 ta belgidan iborat bo\'lishi kerak. / Password must be at least 8 characters.' });
   }
 
   // Captcha check
@@ -225,10 +248,19 @@ app.post('/api/auth/register', async (req, res) => {
 
   try {
     // Check if email already registered in our PostgreSQL database
-    const existingUsers = await db.select().from(users).where(eq(users.email, normalizedEmail)).limit(1);
-    if (existingUsers.length > 0) {
+    const existingEmailUsers = await db.select().from(users).where(eq(users.email, normalizedEmail)).limit(1);
+    if (existingEmailUsers.length > 0) {
       return res.status(400).json({ error: 'Ushbu email bilan allaqachon ro\'yxatdan o\'tilgan. / Email already exists.' });
     }
+
+    // Check if username already registered in our PostgreSQL database
+    const existingUsernameUsers = await db.select().from(users).where(eq(users.username, normalizedUsername)).limit(1);
+    if (existingUsernameUsers.length > 0) {
+      return res.status(400).json({ error: 'Ushbu username allaqachon band qilingan. / Username already taken.' });
+    }
+
+    // Hash the password
+    const hashedPassword = await bcrypt.hash(password, 10);
 
     // Register user in Firebase Auth
     let firebaseUser;
@@ -247,19 +279,11 @@ app.post('/api/auth/register', async (req, res) => {
     const userInviteCode = Math.random().toString(36).substring(2, 8).toUpperCase();
     const vCode = Math.floor(100000 + Math.random() * 900000).toString(); // Simulated email confirmation code
 
-    // Referral parsing
-    let referredByUserId: string | null = null;
-    if (inviteCode) {
-      const referrers = await db.select().from(users).where(eq(users.inviteCode, inviteCode.trim().toUpperCase())).limit(1);
-      if (referrers.length > 0) {
-        referredByUserId = referrers[0].id;
-      }
-    }
-
     // Insert user into PostgreSQL
     await db.insert(users).values({
       id: uid,
       email: normalizedEmail,
+      username: normalizedUsername,
       name: name.trim(),
       isVerified: false,
       level: 0,
@@ -276,14 +300,14 @@ app.post('/api/auth/register', async (req, res) => {
       freezeShields: 0,
       lastActiveDate: null,
       inviteCode: userInviteCode,
-      referredBy: referredByUserId,
+      referredBy: null,
       isTeacher: false,
       selectedTheme: 'Default',
       selectedFrame: 'None',
       selectedEffect: 'None',
       selectedTitle: 'None',
       inventory: '[]',
-      passwordHash: password,
+      passwordHash: hashedPassword,
       verificationCode: vCode,
     });
 
@@ -353,6 +377,7 @@ async function getOrSyncUser(uid: string, reqUser: any) {
   const email = reqUser?.email?.toLowerCase().trim() || `user_${uid}@example.com`;
   const name = reqUser?.name || reqUser?.displayName || email.split('@')[0] || 'User';
   const picture = reqUser?.picture || null;
+  const fallbackUsername = (email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') || 'user').slice(0, 15) + Math.floor(1000 + Math.random() * 9000);
 
   // Check if there is an existing user with the same email but different UID
   const usersByEmail = await db.select().from(users).where(eq(users.email, email)).limit(1);
@@ -374,6 +399,7 @@ async function getOrSyncUser(uid: string, reqUser: any) {
   await db.insert(users).values({
     id: uid,
     email: email,
+    username: fallbackUsername,
     name: name,
     photoUrl: picture,
     googleId: uid,
@@ -404,39 +430,6 @@ async function getOrSyncUser(uid: string, reqUser: any) {
   const created = await db.select().from(users).where(eq(users.id, uid)).limit(1);
   return created[0];
 }
-
-// ==================== AUTH ROUTE: GOOGLE SIGN-IN LOGIN/SIGNUP ====================
-app.post('/api/auth/google-login', requireAuth, async (req: AuthRequest, res) => {
-  const decodedToken = req.user;
-  if (!decodedToken) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
-
-  const uid = decodedToken.uid;
-  const email = decodedToken.email?.toLowerCase().trim();
-  const name = decodedToken.name || 'Google User';
-  const picture = decodedToken.picture || null;
-
-  if (!email) {
-    return res.status(400).json({ error: 'Google account is missing an email address.' });
-  }
-
-  try {
-    const userRecord = await getOrSyncUser(uid, decodedToken);
-    const { passwordHash, verificationCode, ...cleanUser } = userRecord;
-
-    res.json({
-      success: true,
-      user: {
-        ...cleanUser,
-        inventory: JSON.parse(cleanUser.inventory || '[]')
-      }
-    });
-  } catch (err) {
-    console.error('Google Sign-In DB sync failed:', err);
-    res.status(500).json({ error: 'Internal Server Error during Google Sign-In' });
-  }
-});
 
 // ==================== AUTH ROUTE: CALLBACK FOR LOGIN ====================
 app.post('/api/auth/login-callback', requireAuth, async (req: AuthRequest, res) => {
@@ -666,6 +659,7 @@ app.get('/api/leaderboard', async (req, res) => {
       .select({
         id: users.id,
         name: users.name,
+        username: users.username,
         level: users.level,
         xp: users.xp,
         league: users.league,
