@@ -30,6 +30,28 @@ export const users = pgTable('users', {
   selectedEffect: text('selected_effect').notNull().default('None'),
   selectedTitle: text('selected_title').notNull().default('None'),
   inventory: text('inventory').notNull().default('[]'), // Stored as serialized JSON string
+  
+  // Adaptive Learning System (V3.3 CEFR)
+  readingDifficulty: integer('reading_difficulty').notNull().default(1),
+  readingPasses: integer('reading_passes').notNull().default(0),
+  readingFails: integer('reading_fails').notNull().default(0),
+
+  listeningDifficulty: integer('listening_difficulty').notNull().default(1),
+  listeningPasses: integer('listening_passes').notNull().default(0),
+  listeningFails: integer('listening_fails').notNull().default(0),
+
+  grammarDifficulty: integer('grammar_difficulty').notNull().default(1),
+  grammarPasses: integer('grammar_passes').notNull().default(0),
+  grammarFails: integer('grammar_fails').notNull().default(0),
+
+  vocabularyDifficulty: integer('vocabulary_difficulty').notNull().default(1),
+  vocabularyPasses: integer('vocabulary_passes').notNull().default(0),
+  vocabularyFails: integer('vocabulary_fails').notNull().default(0),
+
+  speakingDifficulty: integer('speaking_difficulty').notNull().default(1),
+  speakingPasses: integer('speaking_passes').notNull().default(0),
+  speakingFails: integer('speaking_fails').notNull().default(0),
+
   passwordHash: text('password_hash'),
   verificationCode: text('verification_code'),
   createdAt: timestamp('created_at').notNull().defaultNow(),

@@ -132,33 +132,87 @@ const mockQuestionsMap: Record<string, any> = {
 };
 
 // ==================== AUTH ROUTE: GET CAPTCHA ====================
-app.get('/api/auth/captcha', (req, res) => {
-  const num1 = Math.floor(Math.random() * 9) + 1;
-  const num2 = Math.floor(Math.random() * 9) + 1;
+app.get('/api/auth/captcha', async (req, res) => {
+  const groq = getGroqClient();
   const captchaId = Math.random().toString(36).substring(2);
-  const answer = num1 + num2;
+  
+  const fallbacks = [
+    { questionUz: "7 + 5 nechaga teng?", questionEn: "What is 7 + 5?", answer: "12" },
+    { questionUz: "Qaysi biri meva? Olma yoki Stol?", questionEn: "Which one is a fruit? Apple or Table?", answer: "olma" },
+    { questionUz: "DOG so'zining oxirgi harfi qaysi?", questionEn: "What is the last letter of the word DOG?", answer: "g" },
+    { questionUz: "2 ta mushuk + 1 ta mushuk nechta mushuk bo'ladi?", questionEn: "What is 2 cats + 1 cat?", answer: "3" },
+    { questionUz: "Quyosh qaysi tomondan chiqadi? Sharqmi yoki G'arb?", questionEn: "Which direction does the sun rise from? East or West?", answer: "sharq" },
+    { questionUz: "Muz issiq bo'ladimi yoki sovuq?", questionEn: "Is ice hot or cold?", answer: "sovuq" },
+    { questionUz: "Haftada necha kun bor?", questionEn: "How many days are there in a week?", answer: "7" }
+  ];
+
+  let selected = fallbacks[Math.floor(Math.random() * fallbacks.length)];
+
+  if (groq) {
+    try {
+      const prompt = `Generate a very simple, fun, human-friendly anti-bot captcha question. 
+It must be extremely easy for a human, but require basic semantic understanding.
+Provide the question in both Uzbek (Latin script) and English.
+Examples:
+- "Qaysi biri meva? Olma yoki Stol?" -> answer: "olma"
+- "DOG so'zining oxirgi harfi qaysi?" -> answer: "g"
+- "2 ta mushuk + 1 ta mushuk = ?" -> answer: "3"
+- "7 + 5 = ?" -> answer: "12"
+- "Qor qanday rangda bo'ladi?" -> answer: "oq"
+
+Format: Return a single, valid JSON object conforming EXACTLY to this schema:
+{
+  "questionUz": "Question in Uzbek (Latin script, without any leading 'Bot emasligingizni tasdiqlang:' prefix)",
+  "questionEn": "Question in English",
+  "answer": "the correct answer (keep it as a single lowercase word, or a simple number)"
+}
+Return ONLY raw JSON, with no markdown codeblocks, no wrapping quotes, and no additional explanation.`;
+
+      const response = await groq.chat.completions.create({
+        messages: [{ role: 'user', content: prompt }],
+        model: 'llama-3.3-70b-versatile',
+        response_format: { type: 'json_object' },
+      });
+
+      const resText = response.choices[0].message.content?.trim() || "{}";
+      const data = JSON.parse(resText);
+      if (data.questionUz && data.questionEn && data.answer) {
+        selected = {
+          questionUz: data.questionUz,
+          questionEn: data.questionEn,
+          answer: String(data.answer).trim().toLowerCase()
+        };
+      }
+    } catch (err) {
+      console.error('Groq captcha generation failed, using fallback:', err);
+    }
+  }
 
   (app as any).captchas = (app as any).captchas || {};
-  (app as any).captchas[captchaId] = answer;
+  (app as any).captchas[captchaId] = selected.answer;
 
   res.json({
     captchaId,
-    questionUz: `Bot emasligingizni tasdiqlang: ${num1} + ${num2} nechiga teng?`,
-    questionEn: `Verify you are human: What is ${num1} + ${num2}?`
+    questionUz: `Bot emasligingizni tasdiqlang: ${selected.questionUz}`,
+    questionEn: `Verify you are human: ${selected.questionEn}`
   });
 });
 
 // ==================== AUTH ROUTE: REGISTER EMAIL+PASSWORD ====================
 app.post('/api/auth/register', async (req, res) => {
-  const { email, name, password, captchaId, captchaAnswer, inviteCode, isTeacher } = req.body;
+  const { email, name, password, captchaId, captchaAnswer, inviteCode } = req.body;
 
   if (!email || !name || !password || !captchaId) {
     return res.status(400).json({ error: 'Barcha maydonlarni to\'ldiring! / All fields are required.' });
   }
 
+  if (password.length < 6) {
+    return res.status(400).json({ error: 'Parol kamida 6 ta belgidan iborat bo\'lishi kerak. / Password must be at least 6 characters.' });
+  }
+
   // Captcha check
   const validAnswer = (app as any).captchas?.[captchaId];
-  if (!validAnswer || parseInt(captchaAnswer) !== validAnswer) {
+  if (!validAnswer || String(captchaAnswer).trim().toLowerCase() !== String(validAnswer).trim().toLowerCase()) {
     return res.status(400).json({ error: 'CAPTCHA xato! Iltimos, qayta urinib ko\'ring. / Invalid CAPTCHA!' });
   }
   delete (app as any).captchas?.[captchaId]; // single use
@@ -219,7 +273,7 @@ app.post('/api/auth/register', async (req, res) => {
       lastActiveDate: null,
       inviteCode: userInviteCode,
       referredBy: referredByUserId,
-      isTeacher: !!isTeacher,
+      isTeacher: false,
       selectedTheme: 'Default',
       selectedFrame: 'None',
       selectedEffect: 'None',
@@ -285,6 +339,68 @@ app.post('/api/auth/verify', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
+// Helper to automatically find or create user in PostgreSQL based on Firebase Auth user info
+async function getOrSyncUser(uid: string, reqUser: any) {
+  const userRecords = await db.select().from(users).where(eq(users.id, uid)).limit(1);
+  if (userRecords.length > 0) {
+    return userRecords[0];
+  }
+
+  const email = reqUser?.email?.toLowerCase().trim() || `user_${uid}@example.com`;
+  const name = reqUser?.name || reqUser?.displayName || email.split('@')[0] || 'User';
+  const picture = reqUser?.picture || null;
+
+  // Check if there is an existing user with the same email but different UID
+  const usersByEmail = await db.select().from(users).where(eq(users.email, email)).limit(1);
+  if (usersByEmail.length > 0) {
+    const existingUser = usersByEmail[0];
+    await db.update(users).set({
+      id: uid,
+      googleId: uid,
+      photoUrl: picture || existingUser.photoUrl,
+      isVerified: true
+    }).where(eq(users.email, email));
+
+    const updated = await db.select().from(users).where(eq(users.id, uid)).limit(1);
+    return updated[0];
+  }
+
+  // Create a new user in PostgreSQL
+  const userInviteCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+  await db.insert(users).values({
+    id: uid,
+    email: email,
+    name: name,
+    photoUrl: picture,
+    googleId: uid,
+    isVerified: true,
+    level: 0,
+    xp: 0,
+    coins: 0,
+    league: 'Rookie',
+    readingXp: 0,
+    listeningXp: 0,
+    writingXp: 0,
+    speakingXp: 0,
+    vocabularyXp: 0,
+    grammarXp: 0,
+    currentStreak: 0,
+    freezeShields: 0,
+    lastActiveDate: null,
+    inviteCode: userInviteCode,
+    referredBy: null,
+    isTeacher: false,
+    selectedTheme: 'Default',
+    selectedFrame: 'None',
+    selectedEffect: 'None',
+    selectedTitle: 'None',
+    inventory: '[]',
+  });
+
+  const created = await db.select().from(users).where(eq(users.id, uid)).limit(1);
+  return created[0];
+}
+
 // ==================== AUTH ROUTE: GOOGLE SIGN-IN LOGIN/SIGNUP ====================
 app.post('/api/auth/google-login', requireAuth, async (req: AuthRequest, res) => {
   const decodedToken = req.user;
@@ -302,79 +418,8 @@ app.post('/api/auth/google-login', requireAuth, async (req: AuthRequest, res) =>
   }
 
   try {
-    // Check if user exists in our PostgreSQL database by id or email
-    const usersById = await db.select().from(users).where(eq(users.id, uid)).limit(1);
-
-    if (usersById.length > 0) {
-      const existingUser = usersById[0];
-      const { passwordHash, verificationCode, ...cleanUser } = existingUser;
-      return res.json({
-        success: true,
-        user: {
-          ...cleanUser,
-          inventory: JSON.parse(cleanUser.inventory || '[]')
-        }
-      });
-    }
-
-    // Check if there is an existing user with the same email but different provider/unlinked
-    const usersByEmail = await db.select().from(users).where(eq(users.email, email)).limit(1);
-    if (usersByEmail.length > 0) {
-      // Link Google Account to the existing user ID or merge
-      const existingUser = usersByEmail[0];
-      await db.update(users).set({
-        id: uid, // Update matching Firebase UID
-        googleId: uid,
-        photoUrl: picture || existingUser.photoUrl,
-        isVerified: true // Google is verified
-      }).where(eq(users.email, email));
-
-      const updatedUser = await db.select().from(users).where(eq(users.id, uid)).limit(1);
-      const { passwordHash, verificationCode, ...cleanUser } = updatedUser[0];
-      return res.json({
-        success: true,
-        user: {
-          ...cleanUser,
-          inventory: JSON.parse(cleanUser.inventory || '[]')
-        }
-      });
-    }
-
-    // Create a new user in PostgreSQL
-    const userInviteCode = Math.random().toString(36).substring(2, 8).toUpperCase();
-
-    await db.insert(users).values({
-      id: uid,
-      email: email,
-      name: name,
-      photoUrl: picture,
-      googleId: uid,
-      isVerified: true, // Google accounts are pre-verified
-      level: 0,
-      xp: 0,
-      coins: 0,
-      league: 'Rookie',
-      readingXp: 0,
-      listeningXp: 0,
-      writingXp: 0,
-      speakingXp: 0,
-      vocabularyXp: 0,
-      grammarXp: 0,
-      currentStreak: 0,
-      freezeShields: 0,
-      lastActiveDate: null,
-      inviteCode: userInviteCode,
-      referredBy: null,
-      isTeacher: false,
-      selectedTheme: 'Default',
-      selectedFrame: 'None',
-      selectedEffect: 'None',
-      selectedTitle: 'None',
-      inventory: '[]',
-    });
-
-    const newUserRecord = await db.select().from(users).where(eq(users.id, uid)).limit(1);
-    const { passwordHash, verificationCode, ...cleanUser } = newUserRecord[0];
+    const userRecord = await getOrSyncUser(uid, decodedToken);
+    const { passwordHash, verificationCode, ...cleanUser } = userRecord;
 
     res.json({
       success: true,
@@ -397,12 +442,7 @@ app.post('/api/auth/login-callback', requireAuth, async (req: AuthRequest, res) 
   }
 
   try {
-    const userRecords = await db.select().from(users).where(eq(users.id, uid)).limit(1);
-    if (userRecords.length === 0) {
-      return res.status(404).json({ error: 'Sizning hisobingiz topilmadi. / Your account was not found.' });
-    }
-
-    const userRecord = userRecords[0];
+    const userRecord = await getOrSyncUser(uid, req.user);
     const { passwordHash, verificationCode, ...cleanUser } = userRecord;
 
     res.json({
@@ -426,12 +466,7 @@ app.get('/api/user/profile', requireAuth, async (req: AuthRequest, res) => {
   }
 
   try {
-    const userRecords = await db.select().from(users).where(eq(users.id, uid)).limit(1);
-    if (userRecords.length === 0) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-
-    const userRecord = userRecords[0];
+    const userRecord = await getOrSyncUser(uid, req.user);
     const userRewards = await db.select().from(rewards).where(eq(rewards.userId, uid));
     const userComments = await db.select().from(comments).where(eq(comments.studentId, uid));
 
@@ -645,51 +680,153 @@ app.get('/api/leaderboard', async (req, res) => {
   }
 });
 
+// ==================== CEFR ADAPTIVE LEARNING HELPERS ====================
+const TOPICS = [
+  'Travel', 'Education', 'Technology', 'Health', 'Nature', 
+  'History', 'Sports', 'Daily Life', 'Science', 'Food', 
+  'Culture', 'Business', 'Environment'
+];
+
+function getCefrLevel(difficulty: number): string {
+  if (difficulty <= 15) return 'A1';
+  if (difficulty <= 30) return 'A2';
+  if (difficulty <= 50) return 'B1';
+  if (difficulty <= 75) return 'B2';
+  return 'CEFR Multi-Level Mock';
+}
+
+function calculateAdaptiveXp(difficulty: number): number {
+  if (difficulty <= 5) return 18 + difficulty * 2; // diff 1: 20, 2: 22, 3: 24, 4: 26, 5: 28
+  if (difficulty <= 10) return 28 + (difficulty - 5) * 2.4; // diff 10: 40
+  if (difficulty <= 20) return 40 + (difficulty - 10) * 2; // diff 20: 60
+  if (difficulty <= 40) return 60 + (difficulty - 20) * 1.5; // diff 40: 90
+  if (difficulty <= 70) return 90 + (difficulty - 40) * 1.33; // diff 70: 130
+  return 130 + (difficulty - 70) * 2.33; // diff 100: 200
+}
+
 // ==================== QUEST GENERATOR (GROQ INTEGRATION) ====================
-app.post('/api/quests/generate', requireAuth, async (req, res) => {
+app.post('/api/quests/generate', requireAuth, async (req: AuthRequest, res) => {
   const { category, questId } = req.body;
+  const uid = req.user?.uid;
+  if (!uid) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+
   const groq = getGroqClient();
 
-  const defaultMock = mockQuestionsMap[questId] || mockQuestionsMap['reading_part1'];
+  try {
+    const userRecords = await db.select().from(users).where(eq(users.id, uid)).limit(1);
+    if (userRecords.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    const userRecord = userRecords[0];
 
-  if (groq) {
-    try {
-      const prompt = `Generate a CEFR English exam preparation quiz. 
+    // Determine current difficulty for this skill
+    let difficulty = 1;
+    if (category === 'reading') difficulty = userRecord.readingDifficulty || 1;
+    else if (category === 'listening') difficulty = userRecord.listeningDifficulty || 1;
+    else if (category === 'grammar') difficulty = userRecord.grammarDifficulty || 1;
+    else if (category === 'vocabulary') difficulty = userRecord.vocabularyDifficulty || 1;
+    else if (category === 'speaking') difficulty = userRecord.speakingDifficulty || 1;
+
+    const randomTopic = TOPICS[Math.floor(Math.random() * TOPICS.length)];
+    const cefrLevel = getCefrLevel(difficulty);
+
+    // Adaptive Text Length Rule
+    let wordCount = 60;
+    if (difficulty <= 1) wordCount = 60;
+    else if (difficulty <= 5) wordCount = 90;
+    else if (difficulty <= 10) wordCount = 120;
+    else if (difficulty <= 20) wordCount = 180;
+    else if (difficulty <= 35) wordCount = 250;
+    else if (difficulty <= 50) wordCount = 350;
+    else if (difficulty <= 70) wordCount = 500;
+    else wordCount = 650;
+
+    // Adaptive Vocabulary Rule
+    let vocabFocus = "Simple daily words (A1-A2 level)";
+    if (difficulty > 30 && difficulty <= 50) vocabFocus = "Intermediate vocabulary (B1 level)";
+    else if (difficulty > 50 && difficulty <= 75) vocabFocus = "Upper-intermediate vocabulary (B2 level)";
+    else if (difficulty > 75) vocabFocus = "Academic and highly advanced vocabulary (C1/C2 multi-level mock)";
+
+    // Adaptive Grammar Rule
+    let grammarFocus = "Present Simple and Present Continuous";
+    if (difficulty > 10 && difficulty <= 20) grammarFocus = "Past Simple, Future Simple and simple conjunctions";
+    else if (difficulty > 20 && difficulty <= 35) grammarFocus = "Modal Verbs and Passive Voice";
+    else if (difficulty > 35 && difficulty <= 50) grammarFocus = "Zero, First, and Second Conditionals";
+    else if (difficulty > 50 && difficulty <= 70) grammarFocus = "Relative Clauses, Third and Mixed Conditionals";
+    else if (difficulty > 70) grammarFocus = "Complex Grammar structures, inversion, subjunctive, and mixed high-level structures";
+
+    // Adaptive Question Types Rule
+    let questionTypeFocus = "True/False and simple Multiple Choice Questions (Main idea, direct detail)";
+    if (difficulty > 15 && difficulty <= 35) questionTypeFocus = "Matching, simple inference, and Headings";
+    else if (difficulty > 35 && difficulty <= 60) questionTypeFocus = "Gap Fill (Sentence Completion), inference, and specific details";
+    else if (difficulty > 60) questionTypeFocus = "Summary Completion, Opinion/Statement Matching, and deep inference";
+
+    if (groq) {
+      try {
+        const prompt = `Generate an authentic CEFR English learning preparation task.
 Category: ${category}
-Quest Type: ${questId}
-Format: A valid JSON object of schema:
+Current CEFR Level: ${cefrLevel} (Difficulty score: ${difficulty} out of 100)
+Topic: ${randomTopic}
+
+Apply the following STRICT adaptive constraints for this difficulty (${difficulty}):
+1. Text Word Count: Around ${wordCount} words.
+2. Vocabulary level: ${vocabFocus}.
+3. Grammar complexity: ${grammarFocus}.
+4. Question types style: ${questionTypeFocus}.
+
+Format: Return a single, valid JSON object conforming EXACTLY to this schema:
 {
-  "text": "The reading paragraph or listening transcript or explanation",
+  "text": "The reading passage, or for listening a transcription of the audio, or for grammar/vocabulary/speaking a context or instruction",
   "questions": [
     {
-      "id": "unique_string",
+      "id": "q1",
       "questionUz": "Question in Uzbek language",
       "questionEn": "Question in English language",
       "options": ["Option A", "Option B", "Option C", "Option D"],
-      "answerIndex": 0, 1, 2, or 3 (index of correct option)
+      "answerIndex": 0
     }
   ]
 }
-Provide strictly 5 high-quality, authentic questions. Return ONLY raw JSON without markdown codeblocks or quotes. Ensure NO mention of IELTS.`;
 
-      const response = await groq.chat.completions.create({
-        messages: [{ role: 'user', content: prompt }],
-        model: 'llama-3.3-70b-versatile',
-        response_format: { type: 'json_object' },
-      });
+Provide strictly 5 high-quality, authentic questions tailored precisely to the specified CEFR level. For category 'listening', ensure the 'text' represents a spoken monologue or dialogue transcript (e.g. '[John]: ...').
+Return ONLY raw JSON, with no markdown codeblocks, no wrapping quotes, and no additional explanation. Ensure there is NO mention of IELTS.`;
 
-      const responseText = response.choices[0]?.message?.content;
-      if (responseText) {
-        const result = JSON.parse(responseText.trim());
-        return res.json({ quiz: result, modelUsed: 'llama-3.3-70b-versatile' });
+        const response = await groq.chat.completions.create({
+          messages: [{ role: 'user', content: prompt }],
+          model: 'llama-3.3-70b-versatile',
+          response_format: { type: 'json_object' },
+        });
+
+        const responseText = response.choices[0]?.message?.content;
+        if (responseText) {
+          const result = JSON.parse(responseText.trim());
+          return res.json({ 
+            quiz: result, 
+            modelUsed: 'llama-3.3-70b-versatile',
+            difficulty,
+            topic: randomTopic,
+            cefrLevel
+          });
+        }
+      } catch (err) {
+        console.error('Groq Quest generation failed, falling back to cached model structure:', err);
       }
-    } catch (err) {
-      console.error('Groq Quest generation failed, falling back to cached model structure:', err);
     }
+  } catch (err) {
+    console.error('Failed to look up user for quest generation:', err);
   }
 
   // Fallback
-  res.json({ quiz: defaultMock, modelUsed: 'cached_engine' });
+  const defaultMock = mockQuestionsMap[questId] || mockQuestionsMap['reading_part1'];
+  res.json({ 
+    quiz: defaultMock, 
+    modelUsed: 'cached_engine',
+    difficulty: 1,
+    topic: 'General',
+    cefrLevel: 'A1'
+  });
 });
 
 // ==================== SUBMIT QUESTS & AI SECURE GRADING (GROQ INTEGRATION) ====================
@@ -718,21 +855,11 @@ app.post('/api/quests/submit', requireAuth, async (req: AuthRequest, res) => {
     let scorePercentage = 0;
     let feedback = '';
 
-    const xpScale: Record<string, number> = {
-      reading: 60,
-      listening: 60,
-      writing: 80,
-      speaking: 50,
-      vocabulary: 30,
-      grammar: 30,
-      mock: 150,
-    };
-
-    const scale = xpScale[category] || 30;
     const groq = getGroqClient();
 
     // Grade Writing
     if (category === 'writing') {
+      const scale = 80;
       if (!textSubmission || textSubmission.trim().split(/\s+/).length < 120) {
         return res.status(400).json({ error: 'Sizning inshongiz kamida 120 ta so\'zdan iborat bo\'lishi shart! / Your essay must contain at least 120 words.' });
       }
@@ -767,8 +894,9 @@ Essay content: "${textSubmission}"`,
 
       userRecord.writingXp += xpEarned;
 
-    } else if (category === 'speaking') {
-      // Grade Speaking Practice
+    } else if (category === 'speaking' && textSubmission) {
+      // Grade Speaking Practice via speech transcript evaluation
+      const scale = 50;
       const wordCount = textSubmission ? textSubmission.trim().split(/\s+/).length : 0;
       if (wordCount < 10) {
         return res.status(400).json({ error: 'Iltimos, ko\'proq gapiring (kamida 10 ta so\'z)! / Please speak a bit more (minimum 10 words).' });
@@ -802,7 +930,7 @@ Essay content: "${textSubmission}"`,
       userRecord.speakingXp += xpEarned;
 
     } else {
-      // Multiple Choice answers validation (Reading, Listening, Vocabulary, Grammar)
+      // Multiple Choice answers validation (Reading, Listening, Vocabulary, Grammar, and Speaking MCQs)
       const totalQuestions = answers ? Object.keys(answers).length : 5;
       let correctAnswers = 0;
 
@@ -818,9 +946,19 @@ Essay content: "${textSubmission}"`,
 
       scorePercentage = Math.round((correctAnswers / totalQuestions) * 100);
 
+      // Retrieve current difficulty for adaptive calculations
+      let activeDifficulty = 1;
+      if (category === 'reading') activeDifficulty = userRecord.readingDifficulty || 1;
+      else if (category === 'listening') activeDifficulty = userRecord.listeningDifficulty || 1;
+      else if (category === 'grammar') activeDifficulty = userRecord.grammarDifficulty || 1;
+      else if (category === 'vocabulary') activeDifficulty = userRecord.vocabularyDifficulty || 1;
+      else if (category === 'speaking') activeDifficulty = userRecord.speakingDifficulty || 1;
+
+      const baseScale = Math.round(calculateAdaptiveXp(activeDifficulty));
+
       if (scorePercentage >= 80) {
-        xpEarned = scale;
-        coinsEarned = Math.floor(scale / 3);
+        xpEarned = baseScale;
+        coinsEarned = Math.floor(baseScale / 3);
         feedback = `Ajoyib natija! Siz barcha savollarning ${scorePercentage}% iga to'g'ri javob berdingiz. / Excellent result! You answered ${scorePercentage}% of questions correctly.`;
       } else {
         xpEarned = 0;
@@ -828,11 +966,108 @@ Essay content: "${textSubmission}"`,
         feedback = `Kechirasiz, imtihon ko'rsatkichingiz yetarli emas (${scorePercentage}%). XP yig'ish uchun kamida 80% to'g'ri topishingiz kerak. / Sorry, you got ${scorePercentage}%. You need at least 80% score to receive XP.`;
       }
 
-      // Generate helpful AI explanations (Reading/Listening verification + Grammar izohlari)
-      if (groq && scorePercentage > 0) {
+      // Adaptive difficulty logic:
+      let difficultyChanged = false;
+      let difficultyMessageUz = "";
+      let difficultyMessageEn = "";
+
+      let passes = 0;
+      let fails = 0;
+      if (category === 'reading') {
+        passes = userRecord.readingPasses;
+        fails = userRecord.readingFails;
+      } else if (category === 'listening') {
+        passes = userRecord.listeningPasses;
+        fails = userRecord.listeningFails;
+      } else if (category === 'grammar') {
+        passes = userRecord.grammarPasses;
+        fails = userRecord.grammarFails;
+      } else if (category === 'vocabulary') {
+        passes = userRecord.vocabularyPasses;
+        fails = userRecord.vocabularyFails;
+      } else if (category === 'speaking') {
+        passes = userRecord.speakingPasses;
+        fails = userRecord.speakingFails;
+      }
+
+      if (scorePercentage === 100) {
+        passes += 1;
+        fails = 0; // Reset fails on perfect success
+        if (passes >= 5) {
+          if (activeDifficulty < 100) {
+            activeDifficulty += 1;
+            difficultyChanged = true;
+            difficultyMessageUz = `Ajoyib! Ketma-ket 5 marta 100% natija ko'rsatganingiz uchun darajangiz (Difficulty) ${activeDifficulty}-ga oshdi!`;
+            difficultyMessageEn = `Awesome! Due to 5 consecutive 100% scores, your difficulty level increased to ${activeDifficulty}!`;
+          }
+          passes = 0;
+        }
+      } else if (scorePercentage >= 80) {
+        fails = 0; // Successful but not 100%
+      } else {
+        passes = 0; // Reset 100% streak
+        if (scorePercentage < 60) {
+          fails += 1;
+          if (fails >= 3) {
+            if (activeDifficulty > 1) {
+              activeDifficulty -= 1;
+              difficultyChanged = true;
+              difficultyMessageUz = `Qiynalayotganingizni sezgan holda, tizim qiyinchilik darajasini ${activeDifficulty}-ga pasaytirdi.`;
+              difficultyMessageEn = `Seeing that you struggled, the system adapted and decreased your difficulty to ${activeDifficulty}.`;
+            }
+            fails = 0;
+          }
+        }
+      }
+
+      // Save updated difficulty and streaks to userRecord variables
+      if (category === 'reading') {
+        userRecord.readingDifficulty = activeDifficulty;
+        userRecord.readingPasses = passes;
+        userRecord.readingFails = fails;
+        if (xpEarned > 0) userRecord.readingXp += xpEarned;
+      } else if (category === 'listening') {
+        userRecord.listeningDifficulty = activeDifficulty;
+        userRecord.listeningPasses = passes;
+        userRecord.listeningFails = fails;
+        if (xpEarned > 0) userRecord.listeningXp += xpEarned;
+      } else if (category === 'grammar') {
+        userRecord.grammarDifficulty = activeDifficulty;
+        userRecord.grammarPasses = passes;
+        userRecord.grammarFails = fails;
+        if (xpEarned > 0) userRecord.grammarXp += xpEarned;
+      } else if (category === 'vocabulary') {
+        userRecord.vocabularyDifficulty = activeDifficulty;
+        userRecord.vocabularyPasses = passes;
+        userRecord.vocabularyFails = fails;
+        if (xpEarned > 0) userRecord.vocabularyXp += xpEarned;
+      } else if (category === 'speaking') {
+        userRecord.speakingDifficulty = activeDifficulty;
+        userRecord.speakingPasses = passes;
+        userRecord.speakingFails = fails;
+        if (xpEarned > 0) userRecord.speakingXp += xpEarned;
+      }
+
+      if (difficultyChanged) {
+        feedback += `\n\n🔄 **Daraja o'zgarishi / Adaptive Level Adjustment:**\n🇺🇿 ${difficultyMessageUz}\n🇬🇧 ${difficultyMessageEn}`;
+      } else {
+        const remainingUz = scorePercentage === 100 ? (5 - passes) : 5;
+        const progressHintUz = `Ushbu ko'nikma bo'yicha keyingi qiyinchilik darajasiga chiqish uchun yana ${remainingUz} marta 100% natija ko'rsatishingiz kerak.`;
+        const progressHintEn = `You need ${remainingUz} more 100% score(s) to increase the difficulty level for this skill.`;
+        feedback += `\n\n🎯 **Progress Hint:**\n🇺🇿 ${progressHintUz}\n🇬🇧 ${progressHintEn}`;
+      }
+
+      // Generate AI explanations (tushuntirishlar) for correct/wrong answers
+      if (groq) {
         try {
-          const explanationPrompt = `The student completed a CEFR ${category} quiz. They scored ${scorePercentage}%.
-Write a very brief, friendly 2-sentence explanation/tip (Grammar izohi or feedback) in Uzbek and English based on this result. Keep it extremely motivating. Category is ${category}. No IELTS mention.`;
+          let explanationPrompt = "";
+          if (scorePercentage < 80) {
+            explanationPrompt = `The student completed a CEFR ${category} quiz at difficulty level ${activeDifficulty} and scored ${scorePercentage}% (which is a fail under 80%).
+Write a friendly, detailed explanation of correct answers in both Uzbek and English to help them learn and understand. No IELTS reference.`;
+          } else {
+            explanationPrompt = `The student successfully completed a CEFR ${category} quiz at difficulty level ${activeDifficulty} with a score of ${scorePercentage}%.
+Write a very brief, friendly 2-sentence motivational tip or advanced grammar/vocabulary insight in Uzbek and English. No IELTS reference.`;
+          }
 
           const response = await groq.chat.completions.create({
             messages: [{ role: 'user', content: explanationPrompt }],
@@ -840,17 +1075,12 @@ Write a very brief, friendly 2-sentence explanation/tip (Grammar izohi or feedba
           });
           const explanation = response.choices[0]?.message?.content;
           if (explanation) {
-            feedback += `\n\n💡 **AI Izohlar / AI Insights:**\n${explanation}`;
+            feedback += `\n\n💡 **AI Tushuntirishlar / AI Insights:**\n${explanation}`;
           }
         } catch (err) {
           console.error('Groq quiz feedback explanation failed:', err);
         }
       }
-
-      if (category === 'reading' && xpEarned > 0) userRecord.readingXp += xpEarned;
-      if (category === 'listening' && xpEarned > 0) userRecord.listeningXp += xpEarned;
-      if (category === 'vocabulary' && xpEarned > 0) userRecord.vocabularyXp += xpEarned;
-      if (category === 'grammar' && xpEarned > 0) userRecord.grammarXp += xpEarned;
     }
 
     // Double XP booster check
@@ -950,6 +1180,26 @@ Write a very brief, friendly 2-sentence explanation/tip (Grammar izohi or feedba
       lastActiveDate: lastActive,
       league: newLeague,
       level: levelUpResult.newLevel,
+
+      readingDifficulty: userRecord.readingDifficulty,
+      readingPasses: userRecord.readingPasses,
+      readingFails: userRecord.readingFails,
+
+      listeningDifficulty: userRecord.listeningDifficulty,
+      listeningPasses: userRecord.listeningPasses,
+      listeningFails: userRecord.listeningFails,
+
+      grammarDifficulty: userRecord.grammarDifficulty,
+      grammarPasses: userRecord.grammarPasses,
+      grammarFails: userRecord.grammarFails,
+
+      vocabularyDifficulty: userRecord.vocabularyDifficulty,
+      vocabularyPasses: userRecord.vocabularyPasses,
+      vocabularyFails: userRecord.vocabularyFails,
+
+      speakingDifficulty: userRecord.speakingDifficulty,
+      speakingPasses: userRecord.speakingPasses,
+      speakingFails: userRecord.speakingFails,
     }).where(eq(users.id, uid));
 
     res.json({
@@ -976,6 +1226,26 @@ Write a very brief, friendly 2-sentence explanation/tip (Grammar izohi or feedba
         inventory: currentInventory,
         currentStreak: newStreak,
         freezeShields: newFreezeShields,
+
+        readingDifficulty: userRecord.readingDifficulty,
+        readingPasses: userRecord.readingPasses,
+        readingFails: userRecord.readingFails,
+
+        listeningDifficulty: userRecord.listeningDifficulty,
+        listeningPasses: userRecord.listeningPasses,
+        listeningFails: userRecord.listeningFails,
+
+        grammarDifficulty: userRecord.grammarDifficulty,
+        grammarPasses: userRecord.grammarPasses,
+        grammarFails: userRecord.grammarFails,
+
+        vocabularyDifficulty: userRecord.vocabularyDifficulty,
+        vocabularyPasses: userRecord.vocabularyPasses,
+        vocabularyFails: userRecord.vocabularyFails,
+
+        speakingDifficulty: userRecord.speakingDifficulty,
+        speakingPasses: userRecord.speakingPasses,
+        speakingFails: userRecord.speakingFails,
       },
     });
   } catch (err) {
@@ -1034,86 +1304,6 @@ app.get('/api/reports', requireAuth, async (req: AuthRequest, res) => {
     });
   } catch (err) {
     console.error('Reports fetch error:', err);
-    res.status(500).json({ error: 'Internal Server Error' });
-  }
-});
-
-// ==================== TEACHER MODE: STUDENTS LIST ====================
-app.get('/api/teacher/students', requireAuth, async (req: AuthRequest, res) => {
-  const uid = req.user?.uid;
-  if (!uid) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
-
-  try {
-    const teacherRecords = await db.select().from(users).where(eq(users.id, uid)).limit(1);
-    if (teacherRecords.length === 0 || !teacherRecords[0].isTeacher) {
-      return res.status(403).json({ error: 'O\'qituvchi emasligingiz sababli ruxsat berilmadi. / Access restricted to Teachers.' });
-    }
-
-    const studentsList = await db.select().from(users).where(eq(users.isTeacher, false));
-    const allComments = await db.select().from(comments);
-
-    const students = studentsList.map((student) => {
-      const studentComments = allComments.filter((c) => c.studentId === student.id);
-      return {
-        id: student.id,
-        name: student.name,
-        email: student.email,
-        level: student.level,
-        xp: student.xp,
-        league: student.league,
-        readingXp: student.readingXp,
-        listeningXp: student.listeningXp,
-        writingXp: student.writingXp,
-        speakingXp: student.speakingXp,
-        vocabularyXp: student.vocabularyXp,
-        grammarXp: student.grammarXp,
-        currentStreak: student.currentStreak,
-        comments: studentComments,
-      };
-    });
-
-    res.json({ students });
-  } catch (err) {
-    console.error('Teacher students list error:', err);
-    res.status(500).json({ error: 'Internal Server Error' });
-  }
-});
-
-// ==================== TEACHER MODE: LEAVE COMMENT ====================
-app.post('/api/teacher/comment', requireAuth, async (req: AuthRequest, res) => {
-  const uid = req.user?.uid;
-  if (!uid) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
-
-  const { studentId, comment: commentText } = req.body;
-  if (!studentId || !commentText) {
-    return res.status(400).json({ error: 'Izoh va Talaba ID kiritilishi shart! / Student ID and comment are required.' });
-  }
-
-  try {
-    const teacherRecords = await db.select().from(users).where(eq(users.id, uid)).limit(1);
-    if (teacherRecords.length === 0 || !teacherRecords[0].isTeacher) {
-      return res.status(403).json({ error: 'O\'qituvchi emasligingiz sababli ruxsat berilmadi. / Access restricted.' });
-    }
-
-    const teacherName = teacherRecords[0].name;
-    const newCommentId = 'com_' + Math.random().toString(36).substring(2, 10);
-
-    await db.insert(comments).values({
-      id: newCommentId,
-      teacherName: teacherName,
-      studentId: studentId,
-      comment: commentText.trim(),
-      createdAt: new Date().toLocaleString(),
-    });
-
-    const studentComments = await db.select().from(comments).where(eq(comments.studentId, studentId));
-    res.json({ success: true, comments: studentComments });
-  } catch (err) {
-    console.error('Add teacher comment error:', err);
     res.status(500).json({ error: 'Internal Server Error' });
   }
 });

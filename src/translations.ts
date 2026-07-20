@@ -19,7 +19,6 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     captchaLabel: "Robot emasligingizni tasdiqlang",
     noAccount: "Sizda hisob yo'qmi? Ro'yxatdan o'ting",
     hasAccount: "Hisobingiz bormi? Tizimga kiring",
-    teacherAccountCheckbox: "Men O'qituvchiman (Teacher Account)",
     inviteCodeOptional: "Taklif kodi (Do'stlik uchun - Ixtiyoriy)",
     invalidCaptcha: "CAPTCHA xato kiritildi!",
     
@@ -89,18 +88,7 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     weeklyReport: "Haftalik Hisobot",
     monthlyReport: "Oylik Hisobot",
     totalTasks: "Bajarilgan vazifalar",
-    teacherComments: "O'qituvchi izohlari",
-
-    // Teacher View
-    teacherDashboard: "O'qituvchi Portali",
-    studentList: "O'quvchilar Ro'yxati",
-    studentName: "Talaba",
-    lastStreak: "Streaki",
-    action: "Harakat",
-    sendComment: "Izoh yuborish",
-    commentPlaceholder: "Talaba uchun tavsiya yoki izoh...",
-    commentSent: "Izoh muvaffaqiyatli yuborildi!",
-    noStudents: "Platformada hozircha o'quvchilar ro'yxatdan o'tmagan."
+    teacherComments: "O'qituvchi izohlari"
   },
   en: {
     appTitle: "LEVELUP ENGLISH",
@@ -122,7 +110,6 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     captchaLabel: "Verify you are human",
     noAccount: "Don't have an account? Register",
     hasAccount: "Already have an account? Login",
-    teacherAccountCheckbox: "I am a Teacher",
     inviteCodeOptional: "Invite Code (For referral - Optional)",
     invalidCaptcha: "Incorrect CAPTCHA answer!",
     
@@ -192,17 +179,6 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     weeklyReport: "Weekly Report",
     monthlyReport: "Monthly Report",
     totalTasks: "Total Tasks Completed",
-    teacherComments: "Teacher feedback & reviews",
-
-    // Teacher View
-    teacherDashboard: "Teacher Dashboard",
-    studentList: "Student Roster",
-    studentName: "Student",
-    lastStreak: "Streak",
-    action: "Action",
-    sendComment: "Send Feedback",
-    commentPlaceholder: "Provide educational feedback for this student...",
-    commentSent: "Feedback comment successfully added!",
-    noStudents: "No registered students are available in the database."
+    teacherComments: "Teacher feedback & reviews"
   }
 };

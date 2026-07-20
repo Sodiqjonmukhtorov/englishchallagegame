@@ -53,6 +53,14 @@ import {
 import { auth, googleAuthProvider } from "./db/firebase.ts";
 import { signInWithEmailAndPassword, signInWithPopup, onAuthStateChanged, signOut } from "firebase/auth";
 
+const getCefrLevel = (difficulty: number) => {
+  if (difficulty <= 15) return "A1";
+  if (difficulty <= 30) return "A2";
+  if (difficulty <= 50) return "B1";
+  if (difficulty <= 75) return "B2";
+  return "CEFR Mock (C1/C2)";
+};
+
 export default function App() {
   // LANGUAGE & TRANSLATIONS
   const [lang, setLang] = useState<'uz' | 'en'>('uz');
@@ -69,7 +77,6 @@ export default function App() {
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [inviteCodeInput, setInviteCodeInput] = useState("");
-  const [isTeacherRegister, setIsTeacherRegister] = useState(false);
   const [captchaQuestion, setCaptchaQuestion] = useState({ id: "", uz: "", en: "" });
   const [captchaAnswer, setCaptchaAnswer] = useState("");
 
@@ -78,7 +85,7 @@ export default function App() {
   const [verificationError, setVerificationError] = useState("");
 
   // APP TABS & SCREENS
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'quests' | 'market' | 'friends' | 'rewards' | 'reports' | 'teacher'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'quests' | 'market' | 'friends' | 'rewards' | 'reports'>('dashboard');
 
   // BACKEND LISTS
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
@@ -86,11 +93,6 @@ export default function App() {
   const [marketItems, setMarketItems] = useState<MarketItem[]>([]);
   const [rewards, setRewards] = useState<Reward[]>([]);
   const [comments, setComments] = useState<TeacherComment[]>([]);
-  
-  // TEACHER VIEW STATE
-  const [teacherStudents, setTeacherStudents] = useState<any[]>([]);
-  const [selectedStudentForComment, setSelectedStudentForComment] = useState<string | null>(null);
-  const [teacherCommentText, setTeacherCommentText] = useState("");
 
   // REWARD ADD FORM
   const [newRewardName, setNewRewardName] = useState("");
@@ -241,11 +243,6 @@ export default function App() {
 
       const fData = await apiFetch("/api/user/friends");
       setFriendsList(fData.friends);
-
-      if (profileData.user.isTeacher) {
-        const sData = await apiFetch("/api/teacher/students");
-        setTeacherStudents(sData.students);
-      }
     } catch (err: any) {
       console.error(err);
       if (err.message?.includes("Access Denied") || err.message?.includes("topilmadi")) {
@@ -275,7 +272,6 @@ export default function App() {
     setFriendsList([]);
     setRewards([]);
     setComments([]);
-    setTeacherStudents([]);
   };
 
   // REGISTER
@@ -285,6 +281,10 @@ export default function App() {
     setGlobalMessage(null);
     if (!email || !name || !password || !captchaAnswer) {
       setGlobalError(t.requiredFields);
+      return;
+    }
+    if (password.length < 6) {
+      setGlobalError(lang === 'uz' ? "Parol kamida 6 ta belgidan iborat bo'lishi kerak! / Password must be at least 6 characters long!" : "Password must be at least 6 characters long!");
       return;
     }
     setLoading(true);
@@ -297,8 +297,7 @@ export default function App() {
           password,
           captchaId: captchaQuestion.id,
           captchaAnswer,
-          inviteCode: inviteCodeInput,
-          isTeacher: isTeacherRegister
+          inviteCode: inviteCodeInput
         })
       });
       // After registration on backend, authenticate on Firebase Client
@@ -539,26 +538,6 @@ export default function App() {
       });
       setRewards(data.rewards);
       setGlobalMessage("Tabriklaymiz! Sovg'ani muvaffaqiyatli yutib oldingiz! / Milestone Claimed!");
-      loadAppData();
-    } catch (err: any) {
-      setGlobalError(err.message);
-    }
-  };
-
-  // TEACHER: ADD STUDENT COMMENT
-  const submitTeacherComment = async () => {
-    if (!selectedStudentForComment || !teacherCommentText) return;
-    try {
-      await apiFetch("/api/teacher/comment", {
-        method: "POST",
-        body: JSON.stringify({
-          studentId: selectedStudentForComment,
-          comment: teacherCommentText
-        })
-      });
-      setTeacherCommentText("");
-      setSelectedStudentForComment(null);
-      setGlobalMessage(t.commentSent);
       loadAppData();
     } catch (err: any) {
       setGlobalError(err.message);
@@ -825,26 +804,12 @@ export default function App() {
                   />
                 </div>
                 
-                {/* Teacher Account option */}
-                <div className="flex items-center gap-2 py-1 bg-white/5 px-3 rounded-lg">
-                  <input 
-                    type="checkbox" 
-                    id="isTeacher" 
-                    checked={isTeacherRegister}
-                    onChange={(e) => setIsTeacherRegister(e.target.checked)}
-                    className="rounded border-white/20 text-indigo-600 focus:ring-0"
-                  />
-                  <label htmlFor="isTeacher" className="text-xs text-slate-300 font-medium select-none cursor-pointer">
-                    {t.teacherAccountCheckbox}
-                  </label>
-                </div>
-
                 {/* Bot prevention CAPTCHA */}
                 <div className="p-3 bg-slate-900 border border-white/10 rounded-xl space-y-2">
                   <span className="block text-xs font-semibold text-amber-400 uppercase tracking-wider">{t.captchaLabel}</span>
                   <p className="text-slate-300 text-sm font-medium">{lang === 'uz' ? captchaQuestion.uz : captchaQuestion.en}</p>
                   <input 
-                    type="number" 
+                    type="text" 
                     value={captchaAnswer}
                     onChange={(e) => setCaptchaAnswer(e.target.value)}
                     placeholder="Javob / Answer"
@@ -1144,15 +1109,6 @@ export default function App() {
               <FileText size={18} />
               <span className="text-sm font-medium">{t.reports}</span>
             </button>
-            {user.isTeacher && (
-              <button 
-                onClick={() => setActiveTab('teacher')}
-                className={`w-full flex items-center space-x-3 px-4 py-2.5 rounded-sm transition-all text-left cursor-pointer ${activeTab === 'teacher' ? 'bg-emerald-600/10 border-r-2 border-emerald-500 text-emerald-400 font-semibold' : 'text-emerald-400/80 hover:bg-emerald-950/20 hover:text-emerald-300'}`}
-              >
-                <GraduationCap size={18} />
-                <span className="text-sm font-semibold">{t.teacherDashboard}</span>
-              </button>
-            )}
           </nav>
 
           {/* Weekly Goal Progress in Sidebar */}
@@ -1221,15 +1177,6 @@ export default function App() {
               <FileText size={14} />
               <span>{t.reports}</span>
             </button>
-            {user.isTeacher && (
-              <button 
-                onClick={() => setActiveTab('teacher')}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${activeTab === 'teacher' ? 'bg-emerald-600 text-white shadow-lg' : 'text-emerald-400 hover:text-white hover:bg-white/5'}`}
-              >
-                <GraduationCap size={14} />
-                <span>{t.teacherDashboard}</span>
-              </button>
-            )}
           </div>
 
           {/* 4. MAIN CONTAINER FOR TABS */}
@@ -1297,7 +1244,7 @@ export default function App() {
                 </div>
               </div>
 
-              {/* CEFR SUB-SKILL PROGRESS BARS */}
+                  {/* CEFR SUB-SKILL PROGRESS BARS */}
               <div className="glass-card rounded-2xl p-6">
                 <h3 className="text-sm font-display font-bold tracking-wider text-slate-300 uppercase mb-4 flex items-center gap-2">
                   <Layers size={16} className="text-indigo-400" />
@@ -1306,86 +1253,134 @@ export default function App() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* Reading Progress */}
-                  <div className="bg-white/5 rounded-xl p-4 border border-white/5">
-                    <div className="flex justify-between text-xs font-medium mb-1">
-                      <span className="text-slate-300 font-display flex items-center gap-1">
-                        <BookOpen size={14} className="text-sky-400" />
-                        {t.reading}
-                      </span>
+                  <div className="bg-white/5 rounded-xl p-4 border border-white/5 flex flex-col justify-between space-y-3">
+                    <div className="flex justify-between items-start text-xs font-medium">
+                      <div className="space-y-1">
+                        <span className="text-slate-300 font-display flex items-center gap-1">
+                          <BookOpen size={14} className="text-sky-400" />
+                          {t.reading}
+                        </span>
+                        <span className="inline-block px-1.5 py-0.5 text-[10px] font-mono text-sky-300 bg-sky-500/10 rounded">
+                          Daraja: {user.readingDifficulty || 1} • {getCefrLevel(user.readingDifficulty || 1)}
+                        </span>
+                      </div>
                       <span className="text-sky-400 font-mono font-bold">{user.readingXp} XP</span>
                     </div>
-                    <div className="w-full bg-white/5 h-2 rounded-full overflow-hidden">
-                      <div className="bg-sky-500 h-full rounded-full" style={{ width: `${Math.min((user.readingXp / 1000) * 100, 100)}%` }}></div>
+                    <div>
+                      <div className="w-full bg-white/5 h-2 rounded-full overflow-hidden">
+                        <div className="bg-sky-500 h-full rounded-full" style={{ width: `${Math.min((user.readingXp / 1000) * 100, 100)}%` }}></div>
+                      </div>
+                      <span className="text-[10px] text-slate-400 block mt-1.5 font-mono">Streak: {user.readingPasses || 0}/5 perfect (100%) runs</span>
                     </div>
                   </div>
 
                   {/* Listening Progress */}
-                  <div className="bg-white/5 rounded-xl p-4 border border-white/5">
-                    <div className="flex justify-between text-xs font-medium mb-1">
-                      <span className="text-slate-300 font-display flex items-center gap-1">
-                        <Volume2 size={14} className="text-indigo-400" />
-                        {t.listening}
-                      </span>
+                  <div className="bg-white/5 rounded-xl p-4 border border-white/5 flex flex-col justify-between space-y-3">
+                    <div className="flex justify-between items-start text-xs font-medium">
+                      <div className="space-y-1">
+                        <span className="text-slate-300 font-display flex items-center gap-1">
+                          <Volume2 size={14} className="text-indigo-400" />
+                          {t.listening}
+                        </span>
+                        <span className="inline-block px-1.5 py-0.5 text-[10px] font-mono text-indigo-300 bg-indigo-500/10 rounded">
+                          Daraja: {user.listeningDifficulty || 1} • {getCefrLevel(user.listeningDifficulty || 1)}
+                        </span>
+                      </div>
                       <span className="text-indigo-400 font-mono font-bold">{user.listeningXp} XP</span>
                     </div>
-                    <div className="w-full bg-white/5 h-2 rounded-full overflow-hidden">
-                      <div className="bg-indigo-500 h-full rounded-full" style={{ width: `${Math.min((user.listeningXp / 1000) * 100, 100)}%` }}></div>
+                    <div>
+                      <div className="w-full bg-white/5 h-2 rounded-full overflow-hidden">
+                        <div className="bg-indigo-500 h-full rounded-full" style={{ width: `${Math.min((user.listeningXp / 1000) * 100, 100)}%` }}></div>
+                      </div>
+                      <span className="text-[10px] text-slate-400 block mt-1.5 font-mono">Streak: {user.listeningPasses || 0}/5 perfect (100%) runs</span>
                     </div>
                   </div>
 
                   {/* Writing Progress */}
-                  <div className="bg-white/5 rounded-xl p-4 border border-white/5">
-                    <div className="flex justify-between text-xs font-medium mb-1">
-                      <span className="text-slate-300 font-display flex items-center gap-1">
-                        <PenTool size={14} className="text-emerald-400" />
-                        {t.writing}
-                      </span>
+                  <div className="bg-white/5 rounded-xl p-4 border border-white/5 flex flex-col justify-between space-y-3">
+                    <div className="flex justify-between items-start text-xs font-medium">
+                      <div className="space-y-1">
+                        <span className="text-slate-300 font-display flex items-center gap-1">
+                          <PenTool size={14} className="text-emerald-400" />
+                          {t.writing}
+                        </span>
+                        <span className="inline-block px-1.5 py-0.5 text-[10px] font-mono text-emerald-300 bg-emerald-500/10 rounded">
+                          CEFR Evaluation Mode
+                        </span>
+                      </div>
                       <span className="text-emerald-400 font-mono font-bold">{user.writingXp} XP</span>
                     </div>
-                    <div className="w-full bg-white/5 h-2 rounded-full overflow-hidden">
-                      <div className="bg-emerald-500 h-full rounded-full" style={{ width: `${Math.min((user.writingXp / 1000) * 100, 100)}%` }}></div>
+                    <div>
+                      <div className="w-full bg-white/5 h-2 rounded-full overflow-hidden">
+                        <div className="bg-emerald-500 h-full rounded-full" style={{ width: `${Math.min((user.writingXp / 1000) * 100, 100)}%` }}></div>
+                      </div>
+                      <span className="text-[10px] text-slate-400 block mt-1.5 font-mono">Evaluated on real essay submissions</span>
                     </div>
                   </div>
 
                   {/* Speaking Progress */}
-                  <div className="bg-white/5 rounded-xl p-4 border border-white/5">
-                    <div className="flex justify-between text-xs font-medium mb-1">
-                      <span className="text-slate-300 font-display flex items-center gap-1">
-                        <Mic size={14} className="text-purple-400" />
-                        {t.speaking}
-                      </span>
+                  <div className="bg-white/5 rounded-xl p-4 border border-white/5 flex flex-col justify-between space-y-3">
+                    <div className="flex justify-between items-start text-xs font-medium">
+                      <div className="space-y-1">
+                        <span className="text-slate-300 font-display flex items-center gap-1">
+                          <Mic size={14} className="text-purple-400" />
+                          {t.speaking}
+                        </span>
+                        <span className="inline-block px-1.5 py-0.5 text-[10px] font-mono text-purple-300 bg-purple-500/10 rounded">
+                          Daraja: {user.speakingDifficulty || 1} • {getCefrLevel(user.speakingDifficulty || 1)}
+                        </span>
+                      </div>
                       <span className="text-purple-400 font-mono font-bold">{user.speakingXp} XP</span>
                     </div>
-                    <div className="w-full bg-white/5 h-2 rounded-full overflow-hidden">
-                      <div className="bg-purple-500 h-full rounded-full" style={{ width: `${Math.min((user.speakingXp / 1000) * 100, 100)}%` }}></div>
+                    <div>
+                      <div className="w-full bg-white/5 h-2 rounded-full overflow-hidden">
+                        <div className="bg-purple-500 h-full rounded-full" style={{ width: `${Math.min((user.speakingXp / 1000) * 100, 100)}%` }}></div>
+                      </div>
+                      <span className="text-[10px] text-slate-400 block mt-1.5 font-mono">Streak: {user.speakingPasses || 0}/5 perfect (100%) runs</span>
                     </div>
                   </div>
 
                   {/* Vocabulary Progress */}
-                  <div className="bg-white/5 rounded-xl p-4 border border-white/5">
-                    <div className="flex justify-between text-xs font-medium mb-1">
-                      <span className="text-slate-300 font-display flex items-center gap-1">
-                        <Sparkles size={14} className="text-amber-400" />
-                        {t.vocabulary}
-                      </span>
+                  <div className="bg-white/5 rounded-xl p-4 border border-white/5 flex flex-col justify-between space-y-3">
+                    <div className="flex justify-between items-start text-xs font-medium">
+                      <div className="space-y-1">
+                        <span className="text-slate-300 font-display flex items-center gap-1">
+                          <Sparkles size={14} className="text-amber-400" />
+                          {t.vocabulary}
+                        </span>
+                        <span className="inline-block px-1.5 py-0.5 text-[10px] font-mono text-amber-300 bg-amber-500/10 rounded">
+                          Daraja: {user.vocabularyDifficulty || 1} • {getCefrLevel(user.vocabularyDifficulty || 1)}
+                        </span>
+                      </div>
                       <span className="text-amber-400 font-mono font-bold">{user.vocabularyXp} XP</span>
                     </div>
-                    <div className="w-full bg-white/5 h-2 rounded-full overflow-hidden">
-                      <div className="bg-amber-500 h-full rounded-full" style={{ width: `${Math.min((user.vocabularyXp / 1000) * 100, 100)}%` }}></div>
+                    <div>
+                      <div className="w-full bg-white/5 h-2 rounded-full overflow-hidden">
+                        <div className="bg-amber-500 h-full rounded-full" style={{ width: `${Math.min((user.vocabularyXp / 1000) * 100, 100)}%` }}></div>
+                      </div>
+                      <span className="text-[10px] text-slate-400 block mt-1.5 font-mono">Streak: {user.vocabularyPasses || 0}/5 perfect (100%) runs</span>
                     </div>
                   </div>
 
                   {/* Grammar Progress */}
-                  <div className="bg-white/5 rounded-xl p-4 border border-white/5">
-                    <div className="flex justify-between text-xs font-medium mb-1">
-                      <span className="text-slate-300 font-display flex items-center gap-1">
-                        <Award size={14} className="text-rose-400" />
-                        {t.grammar}
-                      </span>
+                  <div className="bg-white/5 rounded-xl p-4 border border-white/5 flex flex-col justify-between space-y-3">
+                    <div className="flex justify-between items-start text-xs font-medium">
+                      <div className="space-y-1">
+                        <span className="text-slate-300 font-display flex items-center gap-1">
+                          <Award size={14} className="text-rose-400" />
+                          {t.grammar}
+                        </span>
+                        <span className="inline-block px-1.5 py-0.5 text-[10px] font-mono text-rose-300 bg-rose-500/10 rounded">
+                          Daraja: {user.grammarDifficulty || 1} • {getCefrLevel(user.grammarDifficulty || 1)}
+                        </span>
+                      </div>
                       <span className="text-rose-400 font-mono font-bold">{user.grammarXp} XP</span>
                     </div>
-                    <div className="w-full bg-white/5 h-2 rounded-full overflow-hidden">
-                      <div className="bg-rose-500 h-full rounded-full" style={{ width: `${Math.min((user.grammarXp / 1000) * 100, 100)}%` }}></div>
+                    <div>
+                      <div className="w-full bg-white/5 h-2 rounded-full overflow-hidden">
+                        <div className="bg-rose-500 h-full rounded-full" style={{ width: `${Math.min((user.grammarXp / 1000) * 100, 100)}%` }}></div>
+                      </div>
+                      <span className="text-[10px] text-slate-400 block mt-1.5 font-mono">Streak: {user.grammarPasses || 0}/5 perfect (100%) runs</span>
                     </div>
                   </div>
                 </div>
@@ -2220,120 +2215,7 @@ export default function App() {
           </div>
         )}
 
-        {/* ==================== TAB: TEACHER ACCOUNT VIEW ==================== */}
-        {activeTab === 'teacher' && user.isTeacher && (
-          <div className="space-y-6">
-            
-            <div className="glass-card rounded-2xl p-6">
-              <h2 className="text-xl font-display font-bold text-white flex items-center gap-2">
-                <GraduationCap className="text-emerald-400" />
-                <span>{t.teacherDashboard}</span>
-              </h2>
-              <p className="text-slate-400 text-xs mt-1">
-                Siz ro'yxatdan o'tgan haqiqiy talabalar ro'yxatini, ularning darajalarini, sub-skill bilimlarini ko'rishingiz va shaxsiy tavsiya izohlarini qoldirishingiz mumkin.
-              </p>
-            </div>
 
-            {/* Students list */}
-            <div className="glass-card rounded-2xl p-6 space-y-4">
-              <h3 className="text-sm font-display font-bold text-white uppercase">{t.studentList} ({teacherStudents.length})</h3>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs text-slate-300 border-collapse">
-                  <thead>
-                    <tr className="border-b border-white/10 text-slate-400 uppercase font-mono text-[10px]">
-                      <th className="py-2.5">{t.studentName}</th>
-                      <th className="py-2.5">Level / XP</th>
-                      <th className="py-2.5">Streak</th>
-                      <th className="py-2.5">Reading / Listening / Writing / Speaking</th>
-                      <th className="py-2.5 text-right">{t.action}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {teacherStudents.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} className="text-center py-8 text-slate-400 font-mono">
-                          {t.noStudents}
-                        </td>
-                      </tr>
-                    ) : (
-                      teacherStudents.map((student) => (
-                        <tr key={student.id} className="border-b border-white/5 hover:bg-white/5">
-                          <td className="py-3">
-                            <span className="block font-bold text-white">{student.name}</span>
-                            <span className="block text-[10px] text-slate-400 font-mono">{student.email}</span>
-                          </td>
-                          <td className="py-3 font-mono">
-                            <span className="block font-bold text-white">LVL {student.level}</span>
-                            <span className="block text-[10px] text-indigo-400 font-bold">{student.xp} XP</span>
-                          </td>
-                          <td className="py-3 font-mono">
-                            <span className="text-amber-500 font-bold">🔥 {student.currentStreak} kun</span>
-                          </td>
-                          <td className="py-3 font-mono text-[10px] text-slate-400">
-                            <span className="text-sky-400 font-bold">{student.readingXp}R</span> /&nbsp;
-                            <span className="text-indigo-400 font-bold">{student.listeningXp}L</span> /&nbsp;
-                            <span className="text-emerald-400 font-bold">{student.writingXp}W</span> /&nbsp;
-                            <span className="text-purple-400 font-bold">{student.speakingXp}S</span>
-                          </td>
-                          <td className="py-3 text-right">
-                            <button 
-                              onClick={() => {
-                                setSelectedStudentForComment(student.id);
-                                setTeacherCommentText("");
-                              }}
-                              className="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-semibold rounded-lg transition-colors cursor-pointer"
-                            >
-                              Izoh yozish
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* Teacher comment modal */}
-            {selectedStudentForComment && (
-              <div className="glass-card rounded-2xl p-6 space-y-4 max-w-md mx-auto">
-                <div className="flex justify-between items-center pb-2 border-b border-white/10">
-                  <h4 className="text-sm font-display font-bold text-white">Talaba uchun izoh/tavsiya qoldirish</h4>
-                  <button onClick={() => setSelectedStudentForComment(null)} className="text-slate-400 hover:text-white">
-                    <X size={16} />
-                  </button>
-                </div>
-
-                <div className="space-y-3">
-                  <textarea 
-                    value={teacherCommentText}
-                    onChange={(e) => setTeacherCommentText(e.target.value)}
-                    placeholder={t.commentPlaceholder}
-                    rows={4}
-                    className="w-full bg-white/5 border border-white/10 rounded-xl p-3 text-xs text-white focus:outline-none"
-                  />
-                  
-                  <div className="flex justify-end gap-2">
-                    <button 
-                      onClick={() => setSelectedStudentForComment(null)}
-                      className="px-4 py-2 border border-white/15 rounded-xl text-slate-300 text-xs hover:bg-white/5"
-                    >
-                      Bekor qilish
-                    </button>
-                    <button 
-                      onClick={submitTeacherComment}
-                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-xl"
-                    >
-                      Izoh yuborish
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-          </div>
-        )}
 
       </main>
 

@@ -24,6 +24,27 @@ export interface User {
   selectedEffect: string; // 'None' | 'Snow' | 'Confetti' | 'Glow'
   selectedTitle: string; // 'None' | 'Reading Master' | 'Grammar Hero' | 'Vocabulary Hunter' | 'Champion' | 'Legend'
   inventory: string[];
+
+  // Adaptive CEFR Learning fields
+  readingDifficulty: number;
+  readingPasses: number;
+  readingFails: number;
+
+  listeningDifficulty: number;
+  listeningPasses: number;
+  listeningFails: number;
+
+  grammarDifficulty: number;
+  grammarPasses: number;
+  grammarFails: number;
+
+  vocabularyDifficulty: number;
+  vocabularyPasses: number;
+  vocabularyFails: number;
+
+  speakingDifficulty: number;
+  speakingPasses: number;
+  speakingFails: number;
 }
 
 export interface Reward {
