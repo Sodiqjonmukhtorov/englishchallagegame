@@ -1,0 +1,6 @@
+{
+  "name": "LevelUp English CEFR Edition",
+  "description": "A high-fidelity CEFR Multi-Level English exam preparation and leveling platform featuring secure server-side grading, AI assessments, interactive practice, streaks, and customizable rewards.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
