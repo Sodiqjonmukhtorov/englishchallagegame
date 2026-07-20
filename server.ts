@@ -174,7 +174,11 @@ Return ONLY raw JSON, with no markdown codeblocks, no wrapping quotes, and no ad
         response_format: { type: 'json_object' },
       });
 
-      const resText = response.choices[0].message.content?.trim() || "{}";
+      let resText = response.choices[0].message.content?.trim() || "{}";
+      // Safe guard against markdown wrappers
+      if (resText.startsWith("```")) {
+        resText = resText.replace(/^```json\s*/i, "").replace(/```$/, "").trim();
+      }
       const data = JSON.parse(resText);
       if (data.questionUz && data.questionEn && data.answer) {
         selected = {

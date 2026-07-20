@@ -62,7 +62,7 @@ export const rewards = pgTable('rewards', {
   id: text('id').primaryKey(),
   userId: text('user_id')
     .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
+    .references(() => users.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
   name: text('name').notNull(),
   imageUrl: text('image_url').notNull(),
   xpRequired: integer('xp_required').notNull(),
@@ -76,7 +76,7 @@ export const comments = pgTable('comments', {
   teacherName: text('teacher_name').notNull(),
   studentId: text('student_id')
     .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
+    .references(() => users.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
   comment: text('comment').notNull(),
   createdAt: text('created_at').notNull(),
 });
@@ -86,7 +86,7 @@ export const history = pgTable('history', {
   id: serial('id').primaryKey(),
   userId: text('user_id')
     .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
+    .references(() => users.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
   questId: text('quest_id').notNull(),
   timestamp: text('timestamp').notNull(),
   xpGained: integer('xp_gained').notNull(),

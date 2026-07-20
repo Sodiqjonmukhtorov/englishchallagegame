@@ -22,6 +22,19 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     inviteCodeOptional: "Taklif kodi (Do'stlik uchun - Ixtiyoriy)",
     invalidCaptcha: "CAPTCHA xato kiritildi!",
     
+    // Professional Placeholders
+    fullNamePlaceholder: "Masalan: Sodiqjon Muxtorov",
+    emailPlaceholder: "Masalan: sodiqjon@gmail.com",
+    passwordPlaceholder: "Kamida 8 ta belgi",
+    inviteCodePlaceholder: "Ixtiyoriy (hozircha ishlamaydi)",
+    captchaPlaceholder: "Yuqoridagi savol javobini kiriting",
+
+    // Form Validation Errors
+    valNameRequired: "Ism yozilishi majburiy.",
+    valEmailInvalid: "Email formati noto'g'ri.",
+    valPasswordShort: "Parol kamida 8 ta belgidan iborat bo'lishi kerak.",
+    valCaptchaWrong: "Javob noto'g'ri. Qayta urinib ko'ring.",
+    
     // Dashboard Stats
     level: "LEVEL",
     xp: "XP",
@@ -112,6 +125,19 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     hasAccount: "Already have an account? Login",
     inviteCodeOptional: "Invite Code (For referral - Optional)",
     invalidCaptcha: "Incorrect CAPTCHA answer!",
+    
+    // Professional Placeholders
+    fullNamePlaceholder: "e.g. Sodiqjon Muxtorov",
+    emailPlaceholder: "e.g. sodiqjon@gmail.com",
+    passwordPlaceholder: "At least 8 characters",
+    inviteCodePlaceholder: "Optional (currently inactive)",
+    captchaPlaceholder: "Enter the answer to the question above",
+
+    // Form Validation Errors
+    valNameRequired: "Name is required.",
+    valEmailInvalid: "Email format is incorrect.",
+    valPasswordShort: "Password must be at least 8 characters long.",
+    valCaptchaWrong: "Answer is incorrect. Please try again.",
     
     // Dashboard Stats
     level: "LEVEL",

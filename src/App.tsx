@@ -77,8 +77,18 @@ export default function App() {
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [inviteCodeInput, setInviteCodeInput] = useState("");
-  const [captchaQuestion, setCaptchaQuestion] = useState({ id: "", uz: "", en: "" });
+  const [captchaQuestion, setCaptchaQuestion] = useState({
+    id: "loading",
+    uz: "Bot emasligingizni tasdiqlang: Savol yuklanmoqda...",
+    en: "Verify you are human: Question loading..."
+  });
   const [captchaAnswer, setCaptchaAnswer] = useState("");
+
+  // TOUCHED STATES FOR REAL-TIME VALIDATION
+  const [nameTouched, setNameTouched] = useState(false);
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [passwordTouched, setPasswordTouched] = useState(false);
+  const [captchaTouched, setCaptchaTouched] = useState(false);
 
   // EMAIL VERIFICATION
   const [verificationCode, setVerificationCode] = useState("");
@@ -279,24 +289,44 @@ export default function App() {
     e.preventDefault();
     setGlobalError(null);
     setGlobalMessage(null);
-    if (!email || !name || !password || !captchaAnswer) {
-      setGlobalError(t.requiredFields);
+    
+    // Mark all as touched
+    setNameTouched(true);
+    setEmailTouched(true);
+    setPasswordTouched(true);
+    setCaptchaTouched(true);
+
+    if (!name.trim()) {
+      setGlobalError(t.valNameRequired);
       return;
     }
-    if (password.length < 6) {
-      setGlobalError(lang === 'uz' ? "Parol kamida 6 ta belgidan iborat bo'lishi kerak! / Password must be at least 6 characters long!" : "Password must be at least 6 characters long!");
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email.trim())) {
+      setGlobalError(t.valEmailInvalid);
       return;
     }
+
+    if (password.length < 8) {
+      setGlobalError(t.valPasswordShort);
+      return;
+    }
+
+    if (!captchaAnswer.trim()) {
+      setGlobalError(t.valCaptchaWrong);
+      return;
+    }
+
     setLoading(true);
     try {
       const data = await apiFetch("/api/auth/register", {
         method: "POST",
         body: JSON.stringify({
-          email,
-          name,
+          email: email.trim(),
+          name: name.trim(),
           password,
           captchaId: captchaQuestion.id,
-          captchaAnswer,
+          captchaAnswer: captchaAnswer.trim(),
           inviteCode: inviteCodeInput
         })
       });
@@ -304,8 +334,15 @@ export default function App() {
       await signInWithEmailAndPassword(auth, email.toLowerCase().trim(), password);
       setGlobalMessage("Muvaffaqiyatli ro'yxatdan o'tildi! / Successfully registered!");
     } catch (err: any) {
-      setGlobalError(err.message);
+      const errMsg = err.message || "";
+      if (errMsg.toLowerCase().includes("captcha") || errMsg.toLowerCase().includes("javob")) {
+        setGlobalError(t.valCaptchaWrong);
+      } else {
+        setGlobalError(errMsg);
+      }
       loadCaptcha();
+      setCaptchaAnswer("");
+      setCaptchaTouched(false);
     } finally {
       setLoading(false);
     }
@@ -316,16 +353,33 @@ export default function App() {
     e.preventDefault();
     setGlobalError(null);
     setGlobalMessage(null);
-    if (!email || !password) {
-      setGlobalError(t.requiredFields);
+
+    setEmailTouched(true);
+    setPasswordTouched(true);
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!email || !emailRegex.test(email.trim())) {
+      setGlobalError(t.valEmailInvalid);
       return;
     }
+
+    if (password.length < 8) {
+      setGlobalError(t.valPasswordShort);
+      return;
+    }
+
     setLoading(true);
     try {
       await signInWithEmailAndPassword(auth, email.toLowerCase().trim(), password);
       setGlobalMessage("Xush kelibsiz! / Welcome back!");
     } catch (err: any) {
-      setGlobalError(err.message || "Email yoki parol xato! / Invalid credentials.");
+      const errMsg = err.message || "";
+      // Handle custom or standard Firebase login error messages
+      if (errMsg.includes("auth/invalid-credential") || errMsg.includes("invalid-email") || errMsg.includes("wrong-password")) {
+        setGlobalError(lang === 'uz' ? "Email yoki parol xato! / Invalid credentials." : "Invalid email or password.");
+      } else {
+        setGlobalError(errMsg);
+      }
     } finally {
       setLoading(false);
     }
@@ -669,13 +723,27 @@ export default function App() {
           {/* Tab Selector */}
           <div className="flex bg-white/5 p-1 rounded-xl mb-6">
             <button 
-              onClick={() => { setAuthTab('login'); setGlobalError(null); }}
+              onClick={() => { 
+                setAuthTab('login'); 
+                setGlobalError(null); 
+                setNameTouched(false);
+                setEmailTouched(false);
+                setPasswordTouched(false);
+                setCaptchaTouched(false);
+              }}
               className={`flex-1 py-2 text-center text-sm font-medium rounded-lg transition-all ${authTab === 'login' ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-400 hover:text-white'}`}
             >
               {t.login}
             </button>
             <button 
-              onClick={() => { setAuthTab('register'); setGlobalError(null); }}
+              onClick={() => { 
+                setAuthTab('register'); 
+                setGlobalError(null); 
+                setNameTouched(false);
+                setEmailTouched(false);
+                setPasswordTouched(false);
+                setCaptchaTouched(false);
+              }}
               className={`flex-1 py-2 text-center text-sm font-medium rounded-lg transition-all ${authTab === 'register' ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-400 hover:text-white'}`}
             >
               {t.register}
@@ -717,20 +785,42 @@ export default function App() {
                   <input 
                     type="email" 
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@example.com"
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-indigo-500 transition-colors"
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      setEmailTouched(true);
+                    }}
+                    onBlur={() => setEmailTouched(true)}
+                    placeholder={t.emailPlaceholder}
+                    className={`w-full bg-white/5 border rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none transition-colors ${
+                      emailTouched && (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) 
+                        ? 'border-rose-500 focus:border-rose-500' 
+                        : 'border-white/10 focus:border-indigo-500'
+                    }`}
                   />
+                  {emailTouched && (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) && (
+                    <p className="text-rose-400 text-xs mt-1 font-semibold">{t.valEmailInvalid}</p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">{t.password}</label>
                   <input 
                     type="password" 
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-indigo-500 transition-colors"
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      setPasswordTouched(true);
+                    }}
+                    onBlur={() => setPasswordTouched(true)}
+                    placeholder={t.passwordPlaceholder}
+                    className={`w-full bg-white/5 border rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none transition-colors ${
+                      passwordTouched && password.length < 8
+                        ? 'border-rose-500 focus:border-rose-500' 
+                        : 'border-white/10 focus:border-indigo-500'
+                    }`}
                   />
+                  {passwordTouched && password.length < 8 && (
+                    <p className="text-rose-400 text-xs mt-1 font-semibold">{t.valPasswordShort}</p>
+                  )}
                 </div>
                 <button 
                   type="submit"
@@ -768,30 +858,63 @@ export default function App() {
                   <input 
                     type="text" 
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="John Doe"
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-indigo-500 transition-colors"
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      setNameTouched(true);
+                    }}
+                    onBlur={() => setNameTouched(true)}
+                    placeholder={t.fullNamePlaceholder}
+                    className={`w-full bg-white/5 border rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none transition-colors ${
+                      nameTouched && !name.trim() 
+                        ? 'border-rose-500 focus:border-rose-500' 
+                        : 'border-white/10 focus:border-indigo-500'
+                    }`}
                   />
+                  {nameTouched && !name.trim() && (
+                    <p className="text-rose-400 text-xs mt-1 font-semibold">{t.valNameRequired}</p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">{t.email}</label>
                   <input 
                     type="email" 
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@example.com"
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-indigo-500 transition-colors"
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      setEmailTouched(true);
+                    }}
+                    onBlur={() => setEmailTouched(true)}
+                    placeholder={t.emailPlaceholder}
+                    className={`w-full bg-white/5 border rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none transition-colors ${
+                      emailTouched && (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) 
+                        ? 'border-rose-500 focus:border-rose-500' 
+                        : 'border-white/10 focus:border-indigo-500'
+                    }`}
                   />
+                  {emailTouched && (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) && (
+                    <p className="text-rose-400 text-xs mt-1 font-semibold">{t.valEmailInvalid}</p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">{t.password}</label>
                   <input 
                     type="password" 
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-indigo-500 transition-colors"
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      setPasswordTouched(true);
+                    }}
+                    onBlur={() => setPasswordTouched(true)}
+                    placeholder={t.passwordPlaceholder}
+                    className={`w-full bg-white/5 border rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none transition-colors ${
+                      passwordTouched && password.length < 8
+                        ? 'border-rose-500 focus:border-rose-500' 
+                        : 'border-white/10 focus:border-indigo-500'
+                    }`}
                   />
+                  {passwordTouched && password.length < 8 && (
+                    <p className="text-rose-400 text-xs mt-1 font-semibold">{t.valPasswordShort}</p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">{t.inviteCodeOptional}</label>
@@ -799,22 +922,31 @@ export default function App() {
                     type="text" 
                     value={inviteCodeInput}
                     onChange={(e) => setInviteCodeInput(e.target.value)}
-                    placeholder="ABC123"
+                    placeholder={t.inviteCodePlaceholder}
                     className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-indigo-500 transition-colors"
                   />
                 </div>
                 
                 {/* Bot prevention CAPTCHA */}
-                <div className="p-3 bg-slate-900 border border-white/10 rounded-xl space-y-2">
+                <div className={`p-3 bg-slate-900 border rounded-xl space-y-2 ${
+                  captchaTouched && !captchaAnswer.trim() ? 'border-rose-500' : 'border-white/10'
+                }`}>
                   <span className="block text-xs font-semibold text-amber-400 uppercase tracking-wider">{t.captchaLabel}</span>
                   <p className="text-slate-300 text-sm font-medium">{lang === 'uz' ? captchaQuestion.uz : captchaQuestion.en}</p>
                   <input 
                     type="text" 
                     value={captchaAnswer}
-                    onChange={(e) => setCaptchaAnswer(e.target.value)}
-                    placeholder="Javob / Answer"
+                    onChange={(e) => {
+                      setCaptchaAnswer(e.target.value);
+                      setCaptchaTouched(true);
+                    }}
+                    onBlur={() => setCaptchaTouched(true)}
+                    placeholder={t.captchaPlaceholder}
                     className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-white text-sm focus:outline-none focus:border-indigo-500"
                   />
+                  {captchaTouched && !captchaAnswer.trim() && (
+                    <p className="text-rose-400 text-xs mt-1 font-semibold">{t.valCaptchaWrong}</p>
+                  )}
                 </div>
 
                 <button 
