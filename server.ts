@@ -5,12 +5,13 @@ import dotenv from 'dotenv';
 import { createServer as createViteServer } from 'vite';
 import Groq from 'groq-sdk';
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 
 import { db } from './src/db/index.ts';
 import { users, rewards, comments, history } from './src/db/schema.ts';
 import { eq, desc, and, or, sql } from 'drizzle-orm';
 import { adminAuth } from './src/db/firebase-admin.ts';
-import { requireAuth, AuthRequest } from './src/db/auth-middleware.ts';
+import { requireAuth, AuthRequest, JWT_SECRET } from './src/db/auth-middleware.ts';
 import { MarketItem } from './src/types.ts';
 
 dotenv.config();
@@ -134,72 +135,34 @@ const mockQuestionsMap: Record<string, any> = {
 
 // ==================== AUTH ROUTE: GET CAPTCHA ====================
 app.get('/api/auth/captcha', async (req, res) => {
-  const groq = getGroqClient();
   const captchaId = Math.random().toString(36).substring(2);
   
-  const fallbacks = [
-    { questionUz: "7 + 5 nechaga teng?", questionEn: "What is 7 + 5?", answer: "12" },
-    { questionUz: "Qaysi biri meva? Olma yoki Stol?", questionEn: "Which one is a fruit? Apple or Table?", answer: "olma" },
-    { questionUz: "DOG so'zining oxirgi harfi qaysi?", questionEn: "What is the last letter of the word DOG?", answer: "g" },
-    { questionUz: "2 ta mushuk + 1 ta mushuk nechta mushuk bo'ladi?", questionEn: "What is 2 cats + 1 cat?", answer: "3" },
-    { questionUz: "Quyosh qaysi tomondan chiqadi? Sharqmi yoki G'arb?", questionEn: "Which direction does the sun rise from? East or West?", answer: "sharq" },
-    { questionUz: "Muz issiq bo'ladimi yoki sovuq?", questionEn: "Is ice hot or cold?", answer: "sovuq" },
-    { questionUz: "Haftada necha kun bor?", questionEn: "How many days are there in a week?", answer: "7" }
-  ];
+  // Choose operator: "+" or "-"
+  const isPlus = Math.random() < 0.5;
+  let a = 0;
+  let b = 0;
+  let expression = "";
+  let answer = 0;
 
-  let selected = fallbacks[Math.floor(Math.random() * fallbacks.length)];
-
-  if (groq) {
-    try {
-      const prompt = `Generate a very simple, fun, human-friendly anti-bot captcha question. 
-It must be extremely easy for a human, but require basic semantic understanding.
-Provide the question in both Uzbek (Latin script) and English.
-Examples:
-- "Qaysi biri meva? Olma yoki Stol?" -> answer: "olma"
-- "DOG so'zining oxirgi harfi qaysi?" -> answer: "g"
-- "2 ta mushuk + 1 ta mushuk = ?" -> answer: "3"
-- "7 + 5 = ?" -> answer: "12"
-- "Qor qanday rangda bo'ladi?" -> answer: "oq"
-
-Format: Return a single, valid JSON object conforming EXACTLY to this schema:
-{
-  "questionUz": "Question in Uzbek (Latin script, without any leading 'Bot emasligingizni tasdiqlang:' prefix)",
-  "questionEn": "Question in English",
-  "answer": "the correct answer (keep it as a single lowercase word, or a simple number)"
-}
-Return ONLY raw JSON, with no markdown codeblocks, no wrapping quotes, and no additional explanation.`;
-
-      const response = await groq.chat.completions.create({
-        messages: [{ role: 'user', content: prompt }],
-        model: 'llama-3.3-70b-versatile',
-        response_format: { type: 'json_object' },
-      });
-
-      let resText = response.choices[0].message.content?.trim() || "{}";
-      // Safe guard against markdown wrappers
-      if (resText.startsWith("```")) {
-        resText = resText.replace(/^```json\s*/i, "").replace(/```$/, "").trim();
-      }
-      const data = JSON.parse(resText);
-      if (data.questionUz && data.questionEn && data.answer) {
-        selected = {
-          questionUz: data.questionUz,
-          questionEn: data.questionEn,
-          answer: String(data.answer).trim().toLowerCase()
-        };
-      }
-    } catch (err) {
-      console.error('Groq captcha generation failed, using fallback:', err);
-    }
+  if (isPlus) {
+    a = Math.floor(Math.random() * 11); // 0 to 10
+    b = Math.floor(Math.random() * (11 - a)); // 0 to 10-a, ensuring sum <= 10
+    expression = `${a} + ${b}`;
+    answer = a + b;
+  } else {
+    a = Math.floor(Math.random() * 11); // 0 to 10
+    b = Math.floor(Math.random() * (a + 1)); // 0 to a, ensuring result >= 0
+    expression = `${a} - ${b}`;
+    answer = a - b;
   }
 
   (app as any).captchas = (app as any).captchas || {};
-  (app as any).captchas[captchaId] = selected.answer;
+  (app as any).captchas[captchaId] = String(answer);
 
   res.json({
     captchaId,
-    questionUz: `Bot emasligingizni tasdiqlang: ${selected.questionUz}`,
-    questionEn: `Verify you are human: ${selected.questionEn}`
+    questionUz: `${expression} = ?`,
+    questionEn: `${expression} = ?`
   });
 });
 
@@ -240,7 +203,7 @@ app.post('/api/auth/register', async (req, res) => {
   // Captcha check
   const validAnswer = (app as any).captchas?.[captchaId];
   if (!validAnswer || String(captchaAnswer).trim().toLowerCase() !== String(validAnswer).trim().toLowerCase()) {
-    return res.status(400).json({ error: 'CAPTCHA xato! Iltimos, qayta urinib ko\'ring. / Invalid CAPTCHA!' });
+    return res.status(400).json({ error: 'Javob noto\'g\'ri. Yangi misol berildi. / Incorrect answer. A new problem has been generated.' });
   }
   delete (app as any).captchas?.[captchaId]; // single use
 
@@ -262,20 +225,7 @@ app.post('/api/auth/register', async (req, res) => {
     // Hash the password
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    // Register user in Firebase Auth
-    let firebaseUser;
-    try {
-      firebaseUser = await adminAuth.createUser({
-        email: normalizedEmail,
-        password: password,
-        displayName: name.trim(),
-      });
-    } catch (fbErr: any) {
-      console.error('Firebase Auth creation failed:', fbErr);
-      return res.status(400).json({ error: fbErr.message || 'Firebase Auth failed' });
-    }
-
-    const uid = firebaseUser.uid;
+    const uid = 'usr_' + Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
     const userInviteCode = Math.random().toString(36).substring(2, 8).toUpperCase();
     const vCode = Math.floor(100000 + Math.random() * 900000).toString(); // Simulated email confirmation code
 
@@ -311,13 +261,64 @@ app.post('/api/auth/register', async (req, res) => {
       verificationCode: vCode,
     });
 
+    const token = jwt.sign({ uid, email: normalizedEmail }, JWT_SECRET, { expiresIn: '30d' });
+
     res.json({
       success: true,
+      token,
       uid,
-      verificationCode: vCode // In real app, sent via email. For preview/testing, returned in response.
+      verificationCode: vCode
     });
   } catch (err: any) {
     console.error('Registration error:', err);
+    res.status(500).json({ error: 'Serverda xatolik yuz berdi. / Internal Server Error.' });
+  }
+});
+
+// ==================== AUTH ROUTE: LOGIN EMAIL/USERNAME + PASSWORD ====================
+app.post('/api/auth/login', async (req, res) => {
+  const { email, password } = req.body;
+
+  if (!email || !password) {
+    return res.status(400).json({ error: 'Email va parol kiritilishi shart. / Email and password required.' });
+  }
+
+  const identifier = email.toLowerCase().trim();
+
+  try {
+    const userRecords = await db.select().from(users).where(
+      or(eq(users.email, identifier), eq(users.username, identifier))
+    ).limit(1);
+
+    if (userRecords.length === 0) {
+      return res.status(400).json({ error: 'Email yoki parol xato! / Invalid credentials.' });
+    }
+
+    const userRecord = userRecords[0];
+
+    if (!userRecord.passwordHash) {
+      return res.status(400).json({ error: 'Ushbu hisob uchun parol o\'rnatilmagan. / Account has no password set.' });
+    }
+
+    const isMatch = await bcrypt.compare(password, userRecord.passwordHash);
+    if (!isMatch) {
+      return res.status(400).json({ error: 'Email yoki parol xato! / Invalid credentials.' });
+    }
+
+    const token = jwt.sign({ uid: userRecord.id, email: userRecord.email }, JWT_SECRET, { expiresIn: '30d' });
+
+    const { passwordHash, verificationCode, ...cleanUser } = userRecord;
+
+    res.json({
+      success: true,
+      token,
+      user: {
+        ...cleanUser,
+        inventory: JSON.parse(cleanUser.inventory || '[]')
+      }
+    });
+  } catch (err: any) {
+    console.error('Login error:', err);
     res.status(500).json({ error: 'Serverda xatolik yuz berdi. / Internal Server Error.' });
   }
 });

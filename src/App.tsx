@@ -208,61 +208,34 @@ export default function App() {
     }
   };
 
-  // LISTEN TO AUTH STATE
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      if (firebaseUser) {
-        try {
-          const token = await firebaseUser.getIdToken();
-          localStorage.setItem("levelup_token", token);
-          setAuthToken(token);
-          
-          const res = await fetch("/api/auth/login-callback", {
-            headers: {
-              "Authorization": `Bearer ${token}`,
-              "Content-Type": "application/json"
-            },
-            method: "POST"
-          });
-          if (res.ok) {
-            const data = await res.json();
-            setUser(data.user);
-          }
-        } catch (err: any) {
-          console.error("Auth sync error:", err);
-        }
-      } else {
-        localStorage.removeItem("levelup_token");
-        setAuthToken(null);
-        setUser(null);
-      }
-      setLoading(false);
-    });
-    return () => unsubscribe();
-  }, []);
-
   // LOAD ALL DATA IF AUTHENTICATED
   const loadAppData = async () => {
-    if (!authToken) return;
+    if (!authToken) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     try {
       const profileData = await apiFetch("/api/user/profile");
       setUser(profileData.user);
-      setRewards(profileData.rewards);
-      setComments(profileData.comments);
+      setRewards(profileData.rewards || []);
+      setComments(profileData.comments || []);
 
       const itemsData = await apiFetch("/api/market/items");
-      setMarketItems(itemsData.items);
+      setMarketItems(itemsData.items || []);
 
       const lData = await apiFetch("/api/leaderboard");
-      setLeaderboard(lData.leaderboard);
+      setLeaderboard(lData.leaderboard || []);
 
       const fData = await apiFetch("/api/user/friends");
-      setFriendsList(fData.friends);
+      setFriendsList(fData.friends || []);
     } catch (err: any) {
       console.error(err);
-      if (err.message?.includes("Access Denied") || err.message?.includes("topilmadi")) {
+      if (err.message?.includes("Access Denied") || err.message?.includes("topilmadi") || err.message?.includes("Unauthorized")) {
         handleLogout();
       }
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -271,6 +244,7 @@ export default function App() {
       loadAppData();
     } else {
       loadCaptcha();
+      setLoading(false);
     }
   }, [authToken]);
 
@@ -332,6 +306,8 @@ export default function App() {
 
     if (!captchaAnswer.trim()) {
       setGlobalError(t.valCaptchaWrong);
+      loadCaptcha();
+      setCaptchaAnswer("");
       return;
     }
 
@@ -348,12 +324,14 @@ export default function App() {
           captchaAnswer: captchaAnswer.trim()
         })
       });
-      // After registration on backend, authenticate on Firebase Client
-      await signInWithEmailAndPassword(auth, email.toLowerCase().trim(), password);
+      if (data.token) {
+        localStorage.setItem("levelup_token", data.token);
+        setAuthToken(data.token);
+      }
       setGlobalMessage("Muvaffaqiyatli ro'yxatdan o'tildi! / Successfully registered!");
     } catch (err: any) {
       const errMsg = err.message || "";
-      if (errMsg.toLowerCase().includes("captcha") || errMsg.toLowerCase().includes("javob")) {
+      if (errMsg.toLowerCase().includes("captcha") || errMsg.toLowerCase().includes("javob") || errMsg.toLowerCase().includes("incorrect answer")) {
         setGlobalError(t.valCaptchaWrong);
       } else {
         setGlobalError(errMsg);
@@ -388,12 +366,24 @@ export default function App() {
 
     setLoading(true);
     try {
-      await signInWithEmailAndPassword(auth, email.toLowerCase().trim(), password);
+      const data = await apiFetch("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({
+          email: email.trim(),
+          password
+        })
+      });
+      if (data.token) {
+        localStorage.setItem("levelup_token", data.token);
+        setAuthToken(data.token);
+      }
+      if (data.user) {
+        setUser(data.user);
+      }
       setGlobalMessage("Xush kelibsiz! / Welcome back!");
     } catch (err: any) {
       const errMsg = err.message || "";
-      // Handle custom or standard Firebase login error messages
-      if (errMsg.includes("auth/invalid-credential") || errMsg.includes("invalid-email") || errMsg.includes("wrong-password")) {
+      if (errMsg.includes("auth/invalid-credential") || errMsg.includes("invalid-email") || errMsg.includes("wrong-password") || errMsg.includes("xato") || errMsg.includes("Invalid")) {
         setGlobalError(lang === 'uz' ? "Email yoki parol xato! / Invalid credentials." : "Invalid email or password.");
       } else {
         setGlobalError(errMsg);
@@ -726,9 +716,13 @@ export default function App() {
                 setAuthTab('register'); 
                 setGlobalError(null); 
                 setNameTouched(false);
+                setUsernameTouched(false);
                 setEmailTouched(false);
                 setPasswordTouched(false);
+                setConfirmPasswordTouched(false);
                 setCaptchaTouched(false);
+                setCaptchaAnswer("");
+                loadCaptcha();
               }}
               className={`flex-1 py-2 text-center text-sm font-medium rounded-lg transition-all ${authTab === 'register' ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-400 hover:text-white'}`}
             >
@@ -906,22 +900,31 @@ export default function App() {
                 </div>
                 
                 {/* Bot prevention CAPTCHA */}
-                <div className={`p-3 bg-slate-900 border rounded-xl space-y-2 ${
-                  captchaTouched && !captchaAnswer.trim() ? 'border-rose-500' : 'border-white/10'
+                <div className={`p-4 bg-slate-900/90 border rounded-xl space-y-3 ${
+                  captchaTouched && !captchaAnswer.trim() ? 'border-rose-500/80' : 'border-white/10'
                 }`}>
-                  <span className="block text-xs font-semibold text-amber-400 uppercase tracking-wider">{t.captchaLabel}</span>
-                  <p className="text-slate-300 text-sm font-medium">{lang === 'uz' ? captchaQuestion.uz : captchaQuestion.en}</p>
-                  <input 
-                    type="text" 
-                    value={captchaAnswer}
-                    onChange={(e) => {
-                      setCaptchaAnswer(e.target.value);
-                      setCaptchaTouched(true);
-                    }}
-                    onBlur={() => setCaptchaTouched(true)}
-                    placeholder={t.captchaPlaceholder}
-                    className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-white text-sm focus:outline-none focus:border-indigo-500"
-                  />
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-amber-400 uppercase tracking-wider">{t.captchaLabel}</span>
+                  </div>
+                  <div className="bg-indigo-950/60 border border-indigo-500/30 rounded-lg p-3 text-center">
+                    <span className="text-2xl font-bold font-mono text-indigo-200 tracking-widest">
+                      {captchaQuestion.uz || "..."}
+                    </span>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">{t.answerLabel}</label>
+                    <input 
+                      type="text" 
+                      value={captchaAnswer}
+                      onChange={(e) => {
+                        setCaptchaAnswer(e.target.value);
+                        setCaptchaTouched(true);
+                      }}
+                      onBlur={() => setCaptchaTouched(true)}
+                      placeholder="[______]"
+                      className="w-full bg-white/5 border border-white/10 rounded-lg px-3.5 py-2 text-white font-mono text-sm focus:outline-none focus:border-indigo-500 transition-colors"
+                    />
+                  </div>
                   {captchaTouched && !captchaAnswer.trim() && (
                     <p className="text-rose-400 text-xs mt-1 font-semibold">{t.valCaptchaWrong}</p>
                   )}

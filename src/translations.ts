@@ -18,11 +18,12 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     verificationSent: "Tasdiqlash kodi yuborildi!",
     wrongCode: "Tasdiqlash kodi xato!",
     requiredFields: "Barcha maydonlarni to'ldiring!",
-    captchaLabel: "Robot emasligingizni tasdiqlang",
+    captchaLabel: "🤖 Robot emasligingizni tasdiqlang",
+    answerLabel: "Javob:",
     noAccount: "Sizda hisob yo'qmi? Ro'yxatdan o'ting",
     hasAccount: "Hisobingiz bormi? Tizimga kiring",
     inviteCodeOptional: "Taklif kodi (Do'stlik uchun - Ixtiyoriy)",
-    invalidCaptcha: "CAPTCHA xato kiritildi!",
+    invalidCaptcha: "Javob noto'g'ri. Yangi misol berildi.",
     
     // Professional Placeholders
     fullNamePlaceholder: "Masalan: Sodiqjon Muxtorov",
@@ -31,7 +32,7 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     passwordPlaceholder: "Kamida 8 ta belgi",
     confirmPasswordPlaceholder: "Parolni qayta kiriting",
     inviteCodePlaceholder: "Ixtiyoriy (hozircha ishlamaydi)",
-    captchaPlaceholder: "Yuqoridagi savol javobini kiriting",
+    captchaPlaceholder: "Javobni kiriting",
 
     // Form Validation Errors
     valNameRequired: "Ism yozilishi majburiy.",
@@ -39,7 +40,7 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     valEmailInvalid: "Email formati noto'g'ri.",
     valPasswordShort: "Parol kamida 8 ta belgidan iborat bo'lishi kerak.",
     valPasswordsDoNotMatch: "Parollar bir-biriga mos kelmadi!",
-    valCaptchaWrong: "Javob noto'g'ri. Qayta urinib ko'ring.",
+    valCaptchaWrong: "Javob noto'g'ri. Yangi misol berildi.",
     
     // Dashboard Stats
     level: "LEVEL",
@@ -128,11 +129,12 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     verificationSent: "Verification code sent!",
     wrongCode: "Incorrect verification code!",
     requiredFields: "All fields are required!",
-    captchaLabel: "Verify you are human",
+    captchaLabel: "🤖 Verify you are human",
+    answerLabel: "Answer:",
     noAccount: "Don't have an account? Register",
     hasAccount: "Already have an account? Login",
     inviteCodeOptional: "Invite Code (For referral - Optional)",
-    invalidCaptcha: "Incorrect CAPTCHA answer!",
+    invalidCaptcha: "Incorrect answer. A new problem has been generated.",
     
     // Professional Placeholders
     fullNamePlaceholder: "e.g. Sodiqjon Muxtorov",
@@ -141,7 +143,7 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     passwordPlaceholder: "At least 8 characters",
     confirmPasswordPlaceholder: "Re-enter your password",
     inviteCodePlaceholder: "Optional (currently inactive)",
-    captchaPlaceholder: "Enter the answer to the question above",
+    captchaPlaceholder: "Enter answer",
 
     // Form Validation Errors
     valNameRequired: "Name is required.",
@@ -149,7 +151,7 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     valEmailInvalid: "Email format is incorrect.",
     valPasswordShort: "Password must be at least 8 characters long.",
     valPasswordsDoNotMatch: "Passwords do not match!",
-    valCaptchaWrong: "Answer is incorrect. Please try again.",
+    valCaptchaWrong: "Incorrect answer. A new problem has been generated.",
     
     // Dashboard Stats
     level: "LEVEL",
