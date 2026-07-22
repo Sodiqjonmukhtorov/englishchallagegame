@@ -186,7 +186,7 @@ app.get('/api/auth/check-username', async (req, res) => {
 app.post('/api/auth/register', async (req, res) => {
   const { email, name, username, password, captchaId, captchaAnswer } = req.body;
 
-  if (!email || !name || !username || !password || !captchaId) {
+  if (!email || !name || !username || !password) {
     return res.status(400).json({ error: 'Barcha maydonlarni to\'ldiring! / All fields are required.' });
   }
 
@@ -200,12 +200,14 @@ app.post('/api/auth/register', async (req, res) => {
     return res.status(400).json({ error: 'Parol kamida 8 ta belgidan iborat bo\'lishi kerak. / Password must be at least 8 characters.' });
   }
 
-  // Captcha check
-  const validAnswer = (app as any).captchas?.[captchaId];
-  if (!validAnswer || String(captchaAnswer).trim().toLowerCase() !== String(validAnswer).trim().toLowerCase()) {
-    return res.status(400).json({ error: 'Javob noto\'g\'ri. Yangi misol berildi. / Incorrect answer. A new problem has been generated.' });
+  // Captcha check (if stored on server memory)
+  if (captchaId && (app as any).captchas?.[captchaId]) {
+    const validAnswer = (app as any).captchas[captchaId];
+    if (String(captchaAnswer).trim().toLowerCase() !== String(validAnswer).trim().toLowerCase()) {
+      return res.status(400).json({ error: '❌ Javob noto\'g\'ri. Yangi misol berildi.' });
+    }
+    delete (app as any).captchas[captchaId]; // single use
   }
-  delete (app as any).captchas?.[captchaId]; // single use
 
   const normalizedEmail = email.toLowerCase().trim();
 

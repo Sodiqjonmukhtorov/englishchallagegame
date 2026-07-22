@@ -75,18 +75,22 @@ export default function App() {
   // INSTANT CLIENT MATH CAPTCHA GENERATOR (0-10 numbers, +, - only)
   const generateInstantMathProblem = () => {
     const isPlus = Math.random() < 0.5;
-    let a = 0, b = 0, expr = "";
+    let a = 0, b = 0, expr = "", expected = 0;
     if (isPlus) {
       a = Math.floor(Math.random() * 11); // 0 to 10
       b = Math.floor(Math.random() * (11 - a)); // sum <= 10
       expr = `${a} + ${b}`;
+      expected = a + b;
     } else {
       a = Math.floor(Math.random() * 11); // 0 to 10
       b = Math.floor(Math.random() * (a + 1)); // diff >= 0
       expr = `${a} - ${b}`;
+      expected = a - b;
     }
     return {
-      id: "init_" + Math.random().toString(36).substring(2),
+      id: "local_" + Math.random().toString(36).substring(2),
+      expr,
+      expected,
       uz: `${expr} = ?`,
       en: `${expr} = ?`
     };
@@ -195,7 +199,7 @@ export default function App() {
     }
   };
 
-  // FETCH UTILITY WITH TOKEN
+  // FETCH UTILITY WITH TOKEN & SAFE JSON PARSING
   const apiFetch = async (path: string, options: RequestInit = {}) => {
     const headers = {
       "Content-Type": "application/json",
@@ -203,28 +207,25 @@ export default function App() {
       ...(options.headers || {})
     };
     const response = await fetch(path, { ...options, headers });
-    const data = await response.json();
+    let data: any = {};
+    const contentType = response.headers.get("content-type");
+    if (contentType && contentType.includes("application/json")) {
+      data = await response.json();
+    } else {
+      const text = await response.text();
+      if (!response.ok) {
+        throw new Error(response.status === 404 ? "API topilmadi (404) / Route not found" : `Server xatosi (${response.status})`);
+      }
+      data = { text };
+    }
     if (!response.ok) {
-      throw new Error(data.error || "Something went wrong");
+      throw new Error(data.error || "Serverda xatolik yuz berdi");
     }
     return data;
   };
 
-  // LOAD CAPTCHA
-  const loadCaptcha = async () => {
-    try {
-      const data = await fetch("/api/auth/captcha").then(res => res.json());
-      if (data && data.captchaId && data.questionUz) {
-        setCaptchaQuestion({
-          id: data.captchaId,
-          uz: data.questionUz,
-          en: data.questionEn
-        });
-        return;
-      }
-    } catch (err) {
-      console.error("Failed to load captcha from server, using local fallback", err);
-    }
+  // LOAD CAPTCHA - 100% FRONTEND INSTANT GENERATION (NO AI, NO API REQUIRED)
+  const loadCaptcha = () => {
     setCaptchaQuestion(generateInstantMathProblem());
   };
 
@@ -324,10 +325,13 @@ export default function App() {
       return;
     }
 
-    if (!captchaAnswer.trim()) {
+    // CLIENT-SIDE INSTANT MATH VERIFICATION (0ms latency, NO API / NO AI)
+    const userAns = parseInt(captchaAnswer.trim(), 10);
+    if (isNaN(userAns) || userAns !== captchaQuestion.expected) {
       setGlobalError(t.valCaptchaWrong);
       loadCaptcha();
       setCaptchaAnswer("");
+      setCaptchaTouched(false);
       return;
     }
 
@@ -1011,8 +1015,8 @@ export default function App() {
                       "localhost:3000",
                       "levelupenglish.vercel.app",
                       window.location.hostname
-                    ].filter((val, idx, self) => self.indexOf(val) === idx && val).map((domain) => (
-                      <div key={domain} className="flex items-center justify-between bg-slate-950 border border-white/5 p-2 rounded-lg" id={`domain-box-${domain}`}>
+                    ].filter((val, idx, self) => self.indexOf(val) === idx && val).map((domain, idx) => (
+                      <div key={`dom_${domain}_${idx}`} className="flex items-center justify-between bg-slate-950 border border-white/5 p-2 rounded-lg" id={`domain-box-${domain}`}>
                         <span className="text-emerald-400 select-all">{domain}</span>
                         <button 
                           onClick={() => {
@@ -1674,7 +1678,7 @@ export default function App() {
                       const isSelf = entry.id === user.id;
                       return (
                         <div 
-                          key={entry.id} 
+                          key={`lead_${entry.id || 'usr'}_${index}`} 
                           className={`flex items-center justify-between p-2.5 rounded-xl border text-xs transition-all ${
                             isSelf 
                               ? 'bg-indigo-600/30 border-indigo-500/50 shadow-lg' 
@@ -1727,8 +1731,8 @@ export default function App() {
                       Siz uchun hozircha o'qituvchidan izoh yo'q.
                     </div>
                   ) : (
-                    comments.map((c) => (
-                      <div key={c.id} className="p-3 bg-indigo-950/40 border border-indigo-500/20 rounded-xl space-y-2 text-xs">
+                    comments.map((c, cIdx) => (
+                      <div key={`com_${c.id || 'c'}_${cIdx}`} className="p-3 bg-indigo-950/40 border border-indigo-500/20 rounded-xl space-y-2 text-xs">
                         <div className="flex justify-between text-[10px] text-slate-400 font-mono">
                           <span className="font-bold text-indigo-300">👨‍🏫 Ustoz: {c.teacherName}</span>
                           <span>{c.createdAt}</span>
@@ -1759,7 +1763,7 @@ export default function App() {
                   const quests = categoryQuests[catKey];
                   
                   return (
-                    <div key={catKey} className="glass-card rounded-2xl p-5 space-y-4">
+                    <div key={`cat_${catKey}`} className="glass-card rounded-2xl p-5 space-y-4">
                       <div className="flex items-center gap-2.5 pb-2 border-b border-white/5">
                         <div className="p-2 bg-indigo-600/20 rounded-xl text-indigo-400">
                           {catKey === 'reading' && <BookOpen size={20} />}
@@ -1773,9 +1777,9 @@ export default function App() {
                       </div>
 
                       <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1 scrollbar-thin">
-                        {quests.map((q) => (
+                        {quests.map((q, qIdx) => (
                           <div 
-                            key={q.id}
+                            key={`q_${catKey}_${q.id}_${qIdx}`}
                             onClick={() => startQuestPractice(q, catKey)}
                             className="p-3 bg-white/5 border border-white/5 hover:border-indigo-500/30 rounded-xl flex items-center justify-between text-xs cursor-pointer hover:bg-white/10 transition-all group"
                           >
@@ -1848,8 +1852,9 @@ export default function App() {
                       <div className="space-y-4">
                         {activeQuiz.questions.map((q: any, qIdx: number) => {
                           const questionText = lang === 'uz' ? q.questionUz : q.questionEn;
+                          const qKey = `quiz_q_${qIdx}_${q.id || ''}`;
                           return (
-                            <div key={q.id || qIdx} className="p-4 bg-white/5 border border-white/5 rounded-xl space-y-3">
+                            <div key={qKey} className="p-4 bg-white/5 border border-white/5 rounded-xl space-y-3">
                               <h4 className="text-sm font-semibold text-white">
                                 {qIdx + 1}. {questionText}
                               </h4>
@@ -1859,7 +1864,7 @@ export default function App() {
                                   const isSelected = userQuizAnswers[q.id || `q_${qIdx}`] === oIdx;
                                   return (
                                     <button 
-                                      key={oIdx}
+                                      key={`opt_${qKey}_${oIdx}`}
                                       onClick={() => setUserQuizAnswers(prev => ({ ...prev, [q.id || `q_${qIdx}`]: oIdx }))}
                                       className={`p-2.5 text-left text-xs rounded-lg transition-all border ${
                                         isSelected 
@@ -2025,12 +2030,12 @@ export default function App() {
             </div>
 
             {/* Shop Categories */}
-            {['Themes', 'Frames', 'Avatar Effects', 'Profile Titles', 'Boosters'].map((category) => {
+            {['Themes', 'Frames', 'Avatar Effects', 'Profile Titles', 'Boosters'].map((category, catIdx) => {
               const categoryItems = marketItems.filter(i => i.category === category);
               if (categoryItems.length === 0) return null;
 
               return (
-                <div key={category} className="space-y-4">
+                <div key={`market_cat_${category}_${catIdx}`} className="space-y-4">
                   <h3 className="text-sm font-display font-bold tracking-wider text-slate-300 uppercase pb-2 border-b border-white/5">
                     {category === 'Themes' && t.themes}
                     {category === 'Frames' && t.frames}
@@ -2040,7 +2045,7 @@ export default function App() {
                   </h3>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                    {categoryItems.map((item) => {
+                    {categoryItems.map((item, itemIdx) => {
                       const isOwned = user.inventory.includes(item.id);
                       
                       let isEquipped = false;
@@ -2051,7 +2056,7 @@ export default function App() {
 
                       return (
                         <div 
-                          key={item.id} 
+                          key={`item_${item.id}_${itemIdx}`} 
                           className="bg-white/5 border border-white/5 hover:border-indigo-500/20 rounded-2xl p-4 flex flex-col justify-between space-y-4 transition-all"
                         >
                           <div className="space-y-1.5">
@@ -2156,8 +2161,8 @@ export default function App() {
                     {t.noFriends}
                   </div>
                 ) : (
-                  friendsList.map((friend) => (
-                    <div key={friend.id} className="p-3.5 bg-white/5 border border-white/5 rounded-xl flex items-center justify-between text-xs">
+                  friendsList.map((friend, fIdx) => (
+                    <div key={`friend_${friend.id || 'id'}_${fIdx}`} className="p-3.5 bg-white/5 border border-white/5 rounded-xl flex items-center justify-between text-xs">
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center font-bold text-white">
                           {friend.name.charAt(0).toUpperCase()}
@@ -2254,12 +2259,12 @@ export default function App() {
                     Hozircha maqsadlar kiritilmagan.
                   </div>
                 ) : (
-                  rewards.map((rew) => {
+                  rewards.map((rew, rIdx) => {
                     const progressPercent = Math.min(Math.round((user.xp / rew.xpRequired) * 100), 100);
                     const canClaim = user.xp >= rew.xpRequired && !rew.claimed;
 
                     return (
-                      <div key={rew.id} className="p-4 bg-white/5 border border-white/5 rounded-2xl flex flex-col justify-between space-y-4">
+                      <div key={`rew_${rew.id || 'id'}_${rIdx}`} className="p-4 bg-white/5 border border-white/5 rounded-2xl flex flex-col justify-between space-y-4">
                         <div className="flex items-start gap-3">
                           <img 
                             src={rew.imageUrl} 
@@ -2378,7 +2383,7 @@ export default function App() {
                   ].map((skill, index) => {
                     const skillPercentage = Math.min(Math.round((skill.val / 1000) * 100), 100);
                     return (
-                      <div key={index} className="space-y-1 text-xs">
+                      <div key={`skill_${index}`} className="space-y-1 text-xs">
                         <div className="flex justify-between font-semibold text-slate-700">
                           <span>{skill.label}</span>
                           <span>{skill.val} / 1,000 XP ({skillPercentage}%)</span>
@@ -2398,8 +2403,8 @@ export default function App() {
                   Unlocked Achievements & Badges
                 </h3>
                 <div className="flex flex-wrap gap-2">
-                  {allAchievements.filter(a => a.unlocked).map(a => (
-                    <span key={a.id} className="bg-slate-100 border border-slate-200 text-slate-700 font-medium px-2.5 py-1 rounded-xl text-xs">
+                  {allAchievements.filter(a => a.unlocked).map((a, aIdx) => (
+                    <span key={`rep_ach_${a.id}_${aIdx}`} className="bg-slate-100 border border-slate-200 text-slate-700 font-medium px-2.5 py-1 rounded-xl text-xs">
                       {a.icon} {lang === 'uz' ? a.titleUz : a.titleEn}
                     </span>
                   ))}
@@ -2418,7 +2423,7 @@ export default function App() {
                 ) : (
                   <div className="space-y-2">
                     {comments.map((c, i) => (
-                      <p key={i} className="text-xs text-slate-700 leading-relaxed italic border-l-2 border-indigo-300 pl-2">
+                      <p key={`rep_com_${c.id || i}_${i}`} className="text-xs text-slate-700 leading-relaxed italic border-l-2 border-indigo-300 pl-2">
                         "{c.comment}" — <strong>Ustoz {c.teacherName}</strong>
                       </p>
                     ))}
