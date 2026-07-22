@@ -23,7 +23,7 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     noAccount: "Sizda hisob yo'qmi? Ro'yxatdan o'ting",
     hasAccount: "Hisobingiz bormi? Tizimga kiring",
     inviteCodeOptional: "Taklif kodi (Do'stlik uchun - Ixtiyoriy)",
-    invalidCaptcha: "Javob noto'g'ri. Yangi misol berildi.",
+    invalidCaptcha: "❌ Javob noto'g'ri. Yangi misol berildi.",
     
     // Professional Placeholders
     fullNamePlaceholder: "Masalan: Sodiqjon Muxtorov",
@@ -40,7 +40,7 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     valEmailInvalid: "Email formati noto'g'ri.",
     valPasswordShort: "Parol kamida 8 ta belgidan iborat bo'lishi kerak.",
     valPasswordsDoNotMatch: "Parollar bir-biriga mos kelmadi!",
-    valCaptchaWrong: "Javob noto'g'ri. Yangi misol berildi.",
+    valCaptchaWrong: "❌ Javob noto'g'ri. Yangi misol berildi.",
     
     // Dashboard Stats
     level: "LEVEL",
@@ -134,7 +134,7 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     noAccount: "Don't have an account? Register",
     hasAccount: "Already have an account? Login",
     inviteCodeOptional: "Invite Code (For referral - Optional)",
-    invalidCaptcha: "Incorrect answer. A new problem has been generated.",
+    invalidCaptcha: "❌ Incorrect answer. A new problem has been generated.",
     
     // Professional Placeholders
     fullNamePlaceholder: "e.g. Sodiqjon Muxtorov",
@@ -151,7 +151,7 @@ export const translations: Record<'uz' | 'en', Record<string, string>> = {
     valEmailInvalid: "Email format is incorrect.",
     valPasswordShort: "Password must be at least 8 characters long.",
     valPasswordsDoNotMatch: "Passwords do not match!",
-    valCaptchaWrong: "Incorrect answer. A new problem has been generated.",
+    valCaptchaWrong: "❌ Incorrect answer. A new problem has been generated.",
     
     // Dashboard Stats
     level: "LEVEL",

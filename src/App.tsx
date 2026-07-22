@@ -72,6 +72,26 @@ export default function App() {
   const [loading, setLoading] = useState<boolean>(true);
   const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
 
+  // INSTANT CLIENT MATH CAPTCHA GENERATOR (0-10 numbers, +, - only)
+  const generateInstantMathProblem = () => {
+    const isPlus = Math.random() < 0.5;
+    let a = 0, b = 0, expr = "";
+    if (isPlus) {
+      a = Math.floor(Math.random() * 11); // 0 to 10
+      b = Math.floor(Math.random() * (11 - a)); // sum <= 10
+      expr = `${a} + ${b}`;
+    } else {
+      a = Math.floor(Math.random() * 11); // 0 to 10
+      b = Math.floor(Math.random() * (a + 1)); // diff >= 0
+      expr = `${a} - ${b}`;
+    }
+    return {
+      id: "init_" + Math.random().toString(36).substring(2),
+      uz: `${expr} = ?`,
+      en: `${expr} = ?`
+    };
+  };
+
   // REGISTER FORM
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
@@ -79,11 +99,7 @@ export default function App() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [inviteCodeInput, setInviteCodeInput] = useState("");
-  const [captchaQuestion, setCaptchaQuestion] = useState({
-    id: "loading",
-    uz: "Bot emasligingizni tasdiqlang: Savol yuklanmoqda...",
-    en: "Verify you are human: Question loading..."
-  });
+  const [captchaQuestion, setCaptchaQuestion] = useState(generateInstantMathProblem);
   const [captchaAnswer, setCaptchaAnswer] = useState("");
 
   // TOUCHED STATES FOR REAL-TIME VALIDATION
@@ -198,14 +214,18 @@ export default function App() {
   const loadCaptcha = async () => {
     try {
       const data = await fetch("/api/auth/captcha").then(res => res.json());
-      setCaptchaQuestion({
-        id: data.captchaId,
-        uz: data.questionUz,
-        en: data.questionEn
-      });
+      if (data && data.captchaId && data.questionUz) {
+        setCaptchaQuestion({
+          id: data.captchaId,
+          uz: data.questionUz,
+          en: data.questionEn
+        });
+        return;
+      }
     } catch (err) {
-      console.error("Failed to load captcha", err);
+      console.error("Failed to load captcha from server, using local fallback", err);
     }
+    setCaptchaQuestion(generateInstantMathProblem());
   };
 
   // LOAD ALL DATA IF AUTHENTICATED
