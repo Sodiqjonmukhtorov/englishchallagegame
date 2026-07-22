@@ -207,21 +207,33 @@ export default function App() {
       ...(options.headers || {})
     };
     const response = await fetch(path, { ...options, headers });
-    let data: any = {};
-    const contentType = response.headers.get("content-type");
-    if (contentType && contentType.includes("application/json")) {
-      data = await response.json();
+    const contentType = response.headers.get("content-type") || "";
+
+    if (!response.ok) {
+      let errText = "";
+      if (contentType.includes("application/json")) {
+        const errJson = await response.json().catch(() => ({}));
+        errText = errJson.error || errJson.message || `HTTP ${response.status}`;
+      } else {
+        const htmlOrText = await response.text();
+        console.warn(`[HTTP ${response.status} Non-JSON] Path: ${path}, Content:`, htmlOrText.substring(0, 150));
+        errText = response.status === 404 ? "API topilmadi (404) / Route not found" : `Server xatosi (${response.status})`;
+      }
+      throw new Error(errText);
+    }
+
+    if (contentType.includes("application/json")) {
+      try {
+        return await response.json();
+      } catch (jsonParseErr) {
+        console.error(`[JSON Parse Error] Path: ${path}, Status: ${response.status}`, jsonParseErr);
+        throw new Error("Serverdan noto'g'ri (JSON bo'lmagan) javob keldi");
+      }
     } else {
       const text = await response.text();
-      if (!response.ok) {
-        throw new Error(response.status === 404 ? "API topilmadi (404) / Route not found" : `Server xatosi (${response.status})`);
-      }
-      data = { text };
+      console.log(`[Non-JSON Response] Path: ${path}, Status: ${response.status}, Text:`, text);
+      return { text };
     }
-    if (!response.ok) {
-      throw new Error(data.error || "Serverda xatolik yuz berdi");
-    }
-    return data;
   };
 
   // LOAD CAPTCHA - 100% FRONTEND INSTANT GENERATION (NO AI, NO API REQUIRED)

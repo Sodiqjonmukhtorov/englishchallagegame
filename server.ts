@@ -1309,6 +1309,12 @@ app.get('/api/reports', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
+// ==================== API 404 FALLBACK ====================
+// Ensure unhandled /api/* requests ALWAYS return JSON and never pass through to HTML SPA fallback
+app.all('/api/*', (req, res) => {
+  res.status(404).json({ error: `API route ${req.method} ${req.path} not found` });
+});
+
 // Serve static assets or mount Vite dev server
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
